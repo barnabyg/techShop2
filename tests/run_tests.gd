@@ -887,6 +887,104 @@ func _initialize() -> void:
 		_check(empty_left, "empty-shelf customer leaves and is freed")
 		_check(till.get_queue_size() == 0, "empty-shelf customer never queues")
 		_check(till.get_prompt_text() == "", "empty-shelf customer sets no prompt")
+	# Issue #13: seeded continuous customer arrivals.
+	var empty_shelf: Callable = func(shelf: Shelf) -> void:
+		for bay_index: int in shelf.get_bay_count():
+			shelf.set_stock(bay_index, 0)
+	var wait_for_waiting: Callable = func(customer: Customer) -> bool:
+		for _attempt: int in range(600):
+			if not is_instance_valid(customer):
+				return false
+			if customer.get_state() == Customer.STATE_WAITING:
+				return true
+			await physics_frame
+		return false
+	var both_stocked: Array[String] = ["hero_mouse", "hero_keyboard"]
+	var schedule_one: Array[Dictionary] = ArrivalSchedule.generate(12345, both_stocked)
+	_check(
+		(
+			schedule_one == ArrivalSchedule.generate(12345, both_stocked)
+			and schedule_one != ArrivalSchedule.generate(999, both_stocked)
+			and not schedule_one.is_empty()
+		),
+		"same seed replays identical sequence; different seed differs",
+	)
+	empty_shelf.call(keyboard_shelf)
+	empty_shelf.call(mouse_shelf)
+	keyboard_shelf.set_stock(0, 1)
+	_check(
+		(
+			(shop as Shop).get_stocked_product_ids() == ["hero_keyboard"]
+			and (
+				(shop as Shop).generate_schedule(12345, (shop as Shop).get_stocked_product_ids())
+				== (shop as Shop).generate_schedule(12345, ["hero_keyboard"])
+			)
+		),
+		"generated arrivals only target the stocked shelf",
+	)
+	mouse_shelf.set_stock(0, 1)
+	_check(
+		(
+			(shop as Shop).generate_schedule(12345, (shop as Shop).get_stocked_product_ids())
+			== schedule_one
+		),
+		"restocking lets both products appear in generated schedules",
+	)
+	_check(
+		(shop as Shop).start_day() == schedule_one,
+		"start_day defaults to DEFAULT_SEED and matches generate_schedule",
+	)
+	empty_shelf.call(keyboard_shelf)
+	empty_shelf.call(mouse_shelf)
+	keyboard_shelf.set_stock(0, 1)
+	(shop as Shop).start_day(12345)
+	empty_shelf.call(keyboard_shelf)
+	_check(
+		(shop as Shop).spawn_next_arrival() == null,
+		"arrival skipped when its shelf emptied since generation",
+	)
+	till.clear_waiting()
+	empty_shelf.call(keyboard_shelf)
+	empty_shelf.call(mouse_shelf)
+	keyboard_shelf.set_stock(0, 1)
+	mouse_shelf.set_stock(0, 1)
+	player.global_position = Vector3(-3.0, 0.1, -2.0)
+	var first_arrival: Customer = (shop as Shop).spawn_customer("hero_keyboard")
+	_check(first_arrival != null, "schedule test spawns the first customer")
+	if first_arrival != null:
+		var first_waiting: bool = await wait_for_waiting.call(first_arrival)
+		_check(first_waiting, "first customer reaches WAITING before the schedule spawn")
+		if first_waiting and is_instance_valid(first_arrival):
+			var front_before: Customer = till.get_waiting_customer()
+			(shop as Shop).start_day(12345)
+			var second_arrival: Customer = (shop as Shop).spawn_next_arrival()
+			(shop as Shop).set_day_paused(true)
+			_check(second_arrival != null, "schedule spawn returns the second customer")
+			if second_arrival != null:
+				_check(
+					second_arrival.product_id == "hero_mouse",
+					"schedule arrival targets stocked mouse"
+				)
+				var second_waiting: bool = await wait_for_waiting.call(second_arrival)
+				_check(second_waiting, "schedule-spawned customer reaches WAITING")
+				if second_waiting and is_instance_valid(second_arrival):
+					_check(
+						till.get_queue_size() == 2,
+						"schedule arrival grows the queue behind the existing customer",
+					)
+					var queued: Array[Customer] = till.get_queue_customers()
+					_check(
+						(
+							queued.size() == 2
+							and queued[0] == front_before
+							and queued[1] == second_arrival
+						),
+						"existing front unchanged and schedule arrival joins behind",
+					)
+					till.interact()
+					_check(till.get_queue_size() == 1, "paying the front leaves the queue behind")
+					till.interact()
+					_check(till.get_queue_size() == 0, "paying both empties the queue")
 	_finish()
 
 

@@ -4,6 +4,20 @@ extends Node3D
 ## Root of the empty shop. Room dimensions are the source of truth for
 ## issue #1; the geometry in scenes/shop.tscn is built to match them
 ## exactly (9 m along X, 6 m along Z, 3 m ceiling height).
+##
+## Seeded arrivals (issue #13): a normal (windowed) run auto-starts a
+## day on _ready() using DEFAULT_SEED unless --seed=<int> overrides it
+## (or the manual --spawn-customer path is used, which suppresses
+## arrivals). start_day() generates the day's arrival schedule from
+## the shelves stocked at that moment (see ArrivalSchedule) and
+## _process() fires one arrival per frame once its delay elapses.
+## Firing re-checks the target shelf: an arrival whose shelf has
+## emptied since generation is skipped instead of spawning a customer
+## doomed to leave; a customer that still finds the shelf empty at
+## pick time (a stock race) leaves without queueing, as before.
+## Headless runs do not auto-start (tests and the verify smoke test
+## drive start_day() explicitly, or pass --seed= to force it), so
+## headless checks stay deterministic and unpolluted.
 
 const ROOM_WIDTH_X: float = 9.0
 const ROOM_DEPTH_Z: float = 6.0
@@ -11,13 +25,29 @@ const ROOM_HEIGHT: float = 3.0
 const WALL_THICKNESS: float = 0.2
 const CUSTOMER_SCENE_PATH: String = "res://scenes/customer.tscn"
 const CUSTOMER_SPAWN_POSITION: Vector3 = Vector3(0.0, 0.1, -2.4)
+const DEFAULT_SEED: int = 12345
 
 var money: float = 0.0
+
+var _arrivals: Array[Dictionary] = []
+var _arrival_index: int = 0
+var _arrival_timer: float = 0.0
+var _day_active: bool = false
+var _day_paused: bool = false
+var _current_seed: int = DEFAULT_SEED
 
 
 func _ready() -> void:
 	if OS.get_cmdline_user_args().has("--spawn-customer"):
 		call_deferred("_spawn_manual_customer")
+		return
+	var seed_argument: int = parse_seed_argument(OS.get_cmdline_user_args())
+	if seed_argument >= 0 or DisplayServer.get_name() != "headless":
+		start_day(seed_argument if seed_argument >= 0 else DEFAULT_SEED)
+
+
+func _process(delta: float) -> void:
+	advance_arrivals(delta)
 
 
 func get_money() -> float:
@@ -26,6 +56,112 @@ func get_money() -> float:
 
 func add_money(amount: float) -> void:
 	money += amount
+
+
+## Parses `--seed=<int>` from user args (e.g. OS.get_cmdline_user_args()).
+## Returns -1 when absent or not a non-negative integer.
+static func parse_seed_argument(args: PackedStringArray) -> int:
+	for arg: String in args:
+		if arg.begins_with("--seed="):
+			var text: String = arg.trim_prefix("--seed=")
+			if not text.is_valid_int():
+				return -1
+			var parsed: int = int(text)
+			return parsed if parsed >= 0 else -1
+	return -1
+
+
+## Starts a new day: generates the arrival schedule from the shelves
+## stocked right now, resets the firing state, and returns the
+## schedule (a duplicate; the live copy stays in the shop). The same
+## seed and day-start stock reproduce the identical schedule.
+func start_day(seed_value: int = DEFAULT_SEED) -> Array[Dictionary]:
+	_current_seed = seed_value
+	_arrivals = generate_schedule(seed_value, get_stocked_product_ids())
+	_arrival_index = 0
+	_day_paused = false
+	_day_active = not _arrivals.is_empty()
+	_arrival_timer = float(_arrivals[0].get("delay", 0.0)) if _day_active else 0.0
+	return _arrivals.duplicate(true)
+
+
+## Stops firing arrivals. The generated schedule stays readable via
+## get_schedule() until the next start_day().
+func stop_day() -> void:
+	_day_active = false
+
+
+func is_day_active() -> bool:
+	return _day_active
+
+
+func is_day_paused() -> bool:
+	return _day_paused
+
+
+## Pausing freezes the arrival timer (customers already spawned keep
+## walking). Manual fast-forward via spawn_next_arrival() still works.
+func set_day_paused(paused: bool) -> void:
+	_day_paused = paused
+
+
+func get_current_seed() -> int:
+	return _current_seed
+
+
+func get_schedule() -> Array[Dictionary]:
+	return _arrivals.duplicate(true)
+
+
+func get_arrival_index() -> int:
+	return _arrival_index
+
+
+func get_remaining_arrival_count() -> int:
+	return maxi(_arrivals.size() - _arrival_index, 0)
+
+
+## Pure schedule generation for `seed_value` restricted to
+## `stocked_product_ids`. Does not change the running day.
+func generate_schedule(seed_value: int, stocked_product_ids: Array[String]) -> Array[Dictionary]:
+	return ArrivalSchedule.generate(seed_value, stocked_product_ids)
+
+
+## Product_ids of shelves with total stock > 0, sorted. Empty shelves
+## are never targeted by a generated schedule.
+func get_stocked_product_ids() -> Array[String]:
+	var stocked: Array[String] = []
+	for child: Node in get_children():
+		if child is Shelf:
+			var shelf: Shelf = child as Shelf
+			if not shelf.product_id.is_empty() and shelf.get_total_stock() > 0:
+				stocked.append(shelf.product_id)
+	stocked.sort()
+	return stocked
+
+
+## Fires at most one due arrival (frame-capped): decrements the
+## timer and, when it elapses, spawns the next scheduled customer.
+## Returns how many arrivals fired (0 or 1). Shop._process() calls
+## this with the frame delta; tests may step it directly.
+func advance_arrivals(delta: float) -> int:
+	if not _day_active or _day_paused or _arrival_index >= _arrivals.size():
+		return 0
+	_arrival_timer -= delta
+	if _arrival_timer > 0.0:
+		return 0
+	_fire_next_arrival()
+	return 1
+
+
+## Fast-forward: fires the next scheduled arrival immediately,
+## ignoring the timer. Requires an active schedule (call start_day()
+## first). Returns null when the schedule is exhausted or the
+## target shelf has emptied since generation.
+func spawn_next_arrival() -> Customer:
+	if not _day_active or _arrival_index >= _arrivals.size():
+		return null
+	return _fire_next_arrival()
 
 
 ## Instantiates a customer for `product_id`, aiming it at the shelf
@@ -62,3 +198,21 @@ func _find_shelf_by_product(product_id: String) -> Shelf:
 		if child is Shelf and (child as Shelf).product_id == product_id:
 			return child as Shelf
 	return null
+
+
+## Fires the next scheduled arrival via spawn_customer(). Skips
+## (returns null) when the target shelf is missing or empty now.
+## Arms the timer for the following arrival, or ends the day.
+func _fire_next_arrival() -> Customer:
+	var arrival: Dictionary = _arrivals[_arrival_index]
+	_arrival_index += 1
+	var product_id: String = String(arrival.get("product_id", ""))
+	var customer: Customer = null
+	var shelf: Shelf = _find_shelf_by_product(product_id)
+	if shelf != null and shelf.get_total_stock() > 0:
+		customer = spawn_customer(product_id)
+	if _arrival_index < _arrivals.size():
+		_arrival_timer = float(_arrivals[_arrival_index].get("delay", 0.0))
+	else:
+		_day_active = false
+	return customer
