@@ -163,6 +163,17 @@ semantics to do it.
   `set_waiting_customer(customer, total)` is a compatibility shim
   that enqueues the customer as arrived; `clear_waiting()` empties
   the whole queue and the prompt.
+  `customer_gave_up(customer) -> bool` (issue #14) removes a
+  WAITING customer whose patience ran out: it records one lost
+  customer on the Shop, advances the next arrived customer
+  physically to the front spot and refreshes the prompt when the
+  front gave up, and closes the ranks (each remaining customer
+  behind the removed spot moves to its new spot) when a rear
+  customer gave up, leaving the front and prompt unchanged. It
+  plays no ding and adds no money. It returns `false` and counts
+  nothing when the customer is not queued, so a paid or already
+  removed customer is never double-handled. `remove_from_queue()`
+  is an alias with the same behaviour.
 - `Till.interact()` pays the front customer only: plays the ding,
   `Shop.add_money(total)`, calls `customer.begin_leaving()`, pops
   the front, and advances the next already-waiting customer
@@ -174,6 +185,12 @@ semantics to do it.
   calculation.
 - Shop money: `scripts/shop.gd` holds `money: float`, readable via
   `Shop.get_money()` and changed via `Shop.add_money(amount)`.
+  Lost customers (issue #14): `lost_customers: int`, readable via
+  `Shop.get_lost_count()`, incremented only via
+  `Shop.record_lost_customer()`, called by
+  `Till.customer_gave_up()` when a queued customer is removed.
+  The HUD (#15) should read `get_lost_count()`; no signal is
+  emitted for a lost customer.
 - Customer: `scenes/customer.tscn`, root `Customer`
   (`scripts/customer.gd`, extends `CharacterBody3D`, capsule
   collision shape and visible capsule body mesh). States
@@ -200,6 +217,17 @@ semantics to do it.
   of the picked item) report the pick. `begin_leaving()` starts
   the exit walk to (0, 0.1, -2.4) and frees the customer on
   arrival.
+  Patience (issue #14): `DEFAULT_PATIENCE` is 20.0 s. The public
+  `patience` var holds the waiting limit; `set_patience(value)`
+  sets it (clamped to >= 0, restarting the countdown when the
+  customer is WAITING), and `get_patience()` /
+  `get_patience_remaining()` read it. Patience counts only while
+  WAITING - not while walking, browsing or picking - and is reset
+  when the customer enters WAITING. On expiry the customer calls
+  `Till.customer_gave_up()` and then `begin_leaving()`, leaving
+  unpaid with no ding and no money, and is freed on arrival at
+  the exit. A customer paid before expiry leaves through the
+  normal payment path and is never counted as lost.
 - `Shop.spawn_customer(product_id) -> Customer` instantiates
   `scenes/customer.tscn`, aims it at the shelf carrying
   `product_id` and at the `Till`, adds it at (0, 0.1, -2.4), and

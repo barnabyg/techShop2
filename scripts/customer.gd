@@ -14,6 +14,14 @@ extends CharacterBody3D
 ## to its own till queue spot (reserved from the Till on pick, so
 ## waiting customers never share a spot). No waypoint comes within 0.8 m of a wall
 ## or shelf, so the capsule does not clip.
+##
+## Patience (issue #14): while WAITING at the till the customer counts
+## down from `patience` (DEFAULT_PATIENCE, 20.0 s by default; use
+## set_patience() to change it, e.g. a short value in tests). The
+## countdown runs only in WAITING and is reset when the customer
+## enters WAITING. On expiry the customer is removed from the Till
+## queue via Till.customer_gave_up() and leaves unpaid - no money is
+## added and no ding is played - then begins the normal LEAVING walk.
 
 const STATE_SPAWN: StringName = &"SPAWN"
 const STATE_TO_SHELF: StringName = &"TO_SHELF"
@@ -29,11 +37,16 @@ const PICK_TIME: float = 0.2
 const ARRIVAL_RADIUS: float = 0.15
 const SPEED: float = 2.0
 const EXIT_POSITION: Vector3 = Vector3(0.0, 0.1, -2.4)
+const DEFAULT_PATIENCE: float = 20.0
 
 var product_id: String = ""
 var target_shelf: Shelf = null
 var target_till: Till = null
 var state: StringName = STATE_SPAWN
+## Seconds of waiting at the till before giving up (issue #14). Use
+## set_patience() to change it; direct assignment only takes effect
+## on the next entry into WAITING.
+var patience: float = DEFAULT_PATIENCE
 
 var _waypoints: Array[Vector3] = []
 var _waypoint_index: int = 0
@@ -45,6 +58,7 @@ var _catalog: Catalog = Catalog.new()
 var _queue_index: int = 0
 var _queue_position: Vector3 = Vector3.ZERO
 var _is_advancing: bool = false
+var _patience_remaining: float = DEFAULT_PATIENCE
 
 
 func _ready() -> void:
@@ -89,6 +103,26 @@ func get_queue_position() -> Vector3:
 	return _queue_position
 
 
+## Waiting patience in seconds (issue #14).
+func get_patience() -> float:
+	return patience
+
+
+## Sets waiting patience in seconds, clamped to >= 0. When called
+## while WAITING the countdown restarts from the new value; when
+## called earlier it takes effect when the customer next enters
+## WAITING.
+func set_patience(value: float) -> void:
+	patience = maxf(value, 0.0)
+	if state == STATE_WAITING:
+		_patience_remaining = patience
+
+
+## Seconds of patience left before giving up (issue #14).
+func get_patience_remaining() -> float:
+	return _patience_remaining
+
+
 func start_journey() -> void:
 	if target_shelf == null or not is_instance_valid(target_shelf):
 		_begin_leaving()
@@ -115,10 +149,40 @@ func advance_to_front() -> void:
 		return
 	_queue_index = 0
 	_queue_position = target_till.get_queue_position()
+	_move_to_queue_spot()
+
+
+## Updates this customer's queue spot after another customer ahead of
+## it left the queue (issue #14, queue closing ranks). A WAITING (or
+## already advancing) customer walks to the new spot; a customer
+## still walking to the till has its final waypoint moved instead.
+func set_queue_spot(queue_index: int, queue_position: Vector3) -> void:
+	_queue_index = queue_index
+	_queue_position = queue_position
+	if state == STATE_WAITING or (state == STATE_TO_TILL and _is_advancing):
+		_move_to_queue_spot()
+	elif state == STATE_TO_TILL and not _waypoints.is_empty():
+		_waypoints[_waypoints.size() - 1] = queue_position
+
+
+func _move_to_queue_spot() -> void:
 	_waypoints = [_queue_position]
 	_waypoint_index = 0
 	_is_advancing = true
 	state = STATE_TO_TILL
+
+
+## Gives up while WAITING (issue #14): removes this customer from
+## the Till queue (which counts it as lost and advances / closes the
+## queue) and leaves unpaid. Guarded by the WAITING check so a
+## customer paid in the same frame, already leaving, or already
+## removed is never handled twice.
+func _give_up() -> void:
+	if state != STATE_WAITING:
+		return
+	if target_till != null and is_instance_valid(target_till):
+		target_till.customer_gave_up(self)
+	_begin_leaving()
 
 
 func _begin_leaving() -> void:
@@ -137,6 +201,11 @@ func _physics_process(delta: float) -> void:
 		STATE_TO_SHELF, STATE_TO_TILL, STATE_LEAVING:
 			if _advance_waypoints(delta):
 				_on_waypoints_done()
+		STATE_WAITING:
+			_apply_idle(delta)
+			_patience_remaining -= delta
+			if _patience_remaining <= 0.0:
+				_give_up()
 		STATE_BROWSING:
 			_apply_idle(delta)
 			_browse_timer -= delta
@@ -197,6 +266,7 @@ func _on_waypoints_done() -> void:
 				_is_advancing = false
 			elif target_till != null and is_instance_valid(target_till):
 				target_till.register_arrival(self)
+			_patience_remaining = patience
 			state = STATE_WAITING
 		STATE_LEAVING:
 			queue_free()
