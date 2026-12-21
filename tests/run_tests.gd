@@ -402,9 +402,6 @@ func _initialize() -> void:
 	await process_frame
 	await process_frame
 	_check(gallery != null, "gallery root uses Gallery script")
-	if gallery == null:
-		_finish()
-		return
 	for view_name: String in Gallery.VIEW_NAMES:
 		var camera: Camera3D = gallery.get_camera(view_name)
 		_check(camera != null, "gallery camera present: " + view_name)
