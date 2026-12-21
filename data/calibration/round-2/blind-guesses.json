@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "round": 2,
+  "method": "Round 2 blind calibration after the OnShelf camera fix (issue #6): the five refreshed goldens were copied to neutral filenames capture-1..capture-5 in a shuffled order (seed 17) and read in batches of two, with no view names, labels, or prompts. Guesses were recorded before the mapping (data/calibration/round-2/mapping.json) was opened. No golden was inspected via its original filename. Round 1 evidence is preserved in data/calibration/blind-guesses.json and mapping.json.",
+  "guesses": {
+    "capture-1": {
+      "products": ["keyboard", "mouse"],
+      "features": {
+        "keyboard": ["key_grid"],
+        "mouse": ["rounded_body", "scroll_wheel"]
+      },
+      "confidence": {"keyboard": 4, "mouse": 4},
+      "notes": "Straight front view of two three-tier shelves. Left: dark plate with a light key grid on the lower tiers; top tier seen edge-on. Right: small light oval with a dark mark on top. Cable not visible from the front."
+    },
+    "capture-2": {
+      "products": ["keyboard", "mouse"],
+      "features": {
+        "keyboard": ["key_grid"],
+        "mouse": ["rounded_body", "scroll_wheel"]
+      },
+      "confidence": {"keyboard": 5, "mouse": 4},
+      "notes": "Close view at shelf-board height; shelves fill the frame. Lower tier: keyed keyboard plate on the left, small white oval with a dark wheel mark on the right. Middle tier seen edge-on at camera height. Both products in frame."
+    },
+    "capture-3": {
+      "products": ["keyboard", "mouse"],
+      "features": {
+        "keyboard": ["key_grid"],
+        "mouse": ["rounded_body", "scroll_wheel"]
+      },
+      "confidence": {"keyboard": 4, "mouse": 4},
+      "notes": "Angled view of two three-tier shelves. Keyboards on the left with a visible key grid; small mouse shapes with a dark wheel dot on the right. Cable not clearly visible."
+    },
+    "capture-4": {
+      "products": ["keyboard", "mouse"],
+      "features": {
+        "keyboard": ["key_grid", "cable"],
+        "mouse": ["rounded_body", "scroll_wheel"]
+      },
+      "confidence": {"keyboard": 5, "mouse": 5},
+      "notes": "Top-down view. Left: dark plate with a clear key grid and a black cable trailing away from the back. Right: small light oval with a dark mark on top. Both legible."
+    },
+    "capture-5": {
+      "products": ["keyboard"],
+      "features": {"keyboard": ["key_grid", "cable"]},
+      "confidence": {"keyboard": 5},
+      "notes": "Tight crop of one shelf with two keyboards; key grid and spacebar clear, a short cable stub on the lower one. No mouse in frame."
+    }
+  }
+}

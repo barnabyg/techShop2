@@ -18,12 +18,14 @@ extends Node3D
 const VIEW_NAMES: Array[String] = ["Front3m", "Angle45", "OnShelf", "Top", "Crop1p5m"]
 # Horizontal (XZ) distances from camera to target. Front/Angle/Crop sit
 # above target height (FRONT_HEIGHT / CROP_HEIGHT) so keyboard tops and
-# mouse tops read; OnShelf stays at board height by definition.
+# mouse tops read; OnShelf stays at board height by definition, at
+# 1.75 m (not 1.0 m) so both products frame inside the FOV (issue #6,
+# see docs/calibration.md).
 const FRONT_DISTANCE: float = 3.0
 const FRONT_HEIGHT: float = 1.6
 const ANGLE45_DISTANCE: float = 3.0
 const ANGLE45_DEGREES: float = 45.0
-const ON_SHELF_DISTANCE: float = 1.0
+const ON_SHELF_DISTANCE: float = 1.75
 const ON_SHELF_HEIGHT: float = 0.9
 const TOP_DISTANCE: float = 3.0
 const CROP_DISTANCE: float = 1.5
