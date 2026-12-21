@@ -1,7 +1,7 @@
 # Agent-vision calibration and Phase 0 gate (issue #6)
 
-Evidence for the Phase 0 gate. The user 20-minute gate session is
-**pending** — this document does not sign off the gate.
+Evidence for the Phase 0 gate. Signed off by the user on 2026-12-21
+after the 20-minute gate session; see the gate table below.
 
 ## Blind calibration method
 
@@ -100,9 +100,10 @@ Re-run with:
 | Oracle sale (stock, pick, pay) | #4 `SaleBot` automated check in `python tools/verify.py` | Pass (automated) |
 | Readability at 3 m | Blind calibration round 2: Front3m 100%, overall 100% (9/9) | Pass |
 | Stability at 2560×1440 | Frame-time baseline: 300/300 frames, no crash/hang | Pass |
-| Movement feel | Manual test in `docs/verification.md` (WASD, walls, pointer lock) | **Pending user** |
-| 20-minute gate session | User plays a full session and signs off | **Pending user** |
+| Movement feel | Manual test in `docs/verification.md` (WASD, walls, pointer lock) | Pass (user, 2026-12-21) |
+| 20-minute gate session | User plays a full session and signs off | Pass (user, 2026-12-21) |
 
-The gate is not signed off until the user runs the 20-minute session.
-Launch it with `run.bat` (or `& $env:GODOT_BIN --path . res://scenes/shop.tscn`);
+**Phase 0 gate signed off on 2026-12-21.** Any remaining findings from
+the session are raised as separate issues. Launch the game with
+`run.bat` (or `& $env:GODOT_BIN --path . res://scenes/shop.tscn`);
 the scripted check is `python tools/verify.py`.
