@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "method": "Blind calibration: the five committed goldens were copied to neutral filenames capture-1..capture-5 in a shuffled order (seed 6). The agent read the PNGs in batches of two, with no view names, labels, or prompts, and recorded these guesses before the mapping was opened. No golden was inspected via its original filename.",
+  "guesses": {
+    "capture-1": {
+      "products": ["keyboard", "mouse"],
+      "features": {
+        "keyboard": ["key_grid", "cable"],
+        "mouse": ["rounded_body", "scroll_wheel"]
+      },
+      "confidence": {"keyboard": 5, "mouse": 5},
+      "notes": "Two wooden shelves. Left: dark plate with a light key grid and a black cable trailing up. Right: small light oval with a dark mark on top. Both legible."
+    },
+    "capture-2": {
+      "products": ["keyboard"],
+      "features": {"keyboard": ["key_grid"]},
+      "confidence": {"keyboard": 1},
+      "notes": "Frame is almost entirely shelf boards and a bright vertical strip. Only a sliver of a keyed plate is visible at the left edge. No mouse identified."
+    },
+    "capture-3": {
+      "products": ["keyboard", "mouse"],
+      "features": {
+        "keyboard": ["key_grid"],
+        "mouse": ["rounded_body", "scroll_wheel"]
+      },
+      "confidence": {"keyboard": 4, "mouse": 4},
+      "notes": "Angled view of two three-tier shelves. Keyboards on the left tier by tier; small mouse shapes with a dark wheel dot on the right. Cable not clearly visible."
+    },
+    "capture-4": {
+      "products": ["keyboard", "mouse"],
+      "features": {
+        "keyboard": ["key_grid"],
+        "mouse": ["rounded_body", "scroll_wheel"]
+      },
+      "confidence": {"keyboard": 4, "mouse": 4},
+      "notes": "Straight front view of two three-tier shelves. Key grids clear on the lower keyboards. Mice are small white ovals; the wheel reads as a dark dot on the lower tiers only. Cable not visible from the front."
+    },
+    "capture-5": {
+      "products": ["keyboard"],
+      "features": {"keyboard": ["key_grid", "cable"]},
+      "confidence": {"keyboard": 5},
+      "notes": "Tight crop of one shelf with two keyboards; key grid and spacebar clear, a short cable stub on the lower one. No mouse in frame."
+    }
+  }
+}
