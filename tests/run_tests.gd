@@ -287,6 +287,110 @@ func _initialize() -> void:
 	player.update_focus()
 	_check(player.get_focused_interactable() == null, "no focus when not aiming at interactable")
 	_check(player.hud.get_prompt_text() == "", "prompt hidden when no focus")
+	# Issue #3: stock boxes present, targeted unambiguously, naming their product.
+	var keyboard_box: StockBox = shop.get_node("KeyboardStockBox") as StockBox
+	var mouse_box: StockBox = shop.get_node("MouseStockBox") as StockBox
+	_check(keyboard_box != null and mouse_box != null, "both stock boxes present")
+	if keyboard_box == null or mouse_box == null:
+		_finish()
+		return
+	_check(
+		keyboard_box.get_target_shelf() == keyboard_shelf,
+		"keyboard stock box targets keyboard shelf",
+	)
+	_check(mouse_box.get_target_shelf() == mouse_shelf, "mouse stock box targets mouse shelf")
+	_check(keyboard_box.get_product_id() == "hero_keyboard", "keyboard stock box product_id")
+	_check(
+		keyboard_box.get_prompt_text().contains("Hero Mechanical Keyboard"),
+		"keyboard stock box prompt names its product",
+	)
+	_check(
+		mouse_box.get_prompt_text().contains("Hero Wireless Mouse"),
+		"mouse stock box prompt names its product",
+	)
+	_check(
+		keyboard_box.get_node_or_null("CollisionShape3D") != null,
+		"stock box has a collision shape",
+	)
+	_check(
+		keyboard_box.get_node_or_null("FocusIndicator") != null,
+		"stock box has a FocusIndicator",
+	)
+	_check(
+		(
+			keyboard_box.get_node_or_null("Box") != null
+			and keyboard_box.get_node_or_null("Crate") != null
+		),
+		"stock box has a visible box mesh",
+	)
+	# Issue #3: player path - focus the box, try_interact() stocks one unit
+	# and the bay display goes from empty to showing the hero product.
+	for bay_index: int in keyboard_shelf.get_bay_count():
+		keyboard_shelf.set_stock(bay_index, 0)
+	_check(
+		(keyboard_shelf.get_bay(0).get_node("Products") as Node3D).get_child_count() == 0,
+		"unstocked bay displays empty",
+	)
+	player.global_position = keyboard_box.get_approach_position()
+	player.rotation = Vector3(0.0, keyboard_box.get_approach_yaw(), 0.0)
+	player.head.rotation = Vector3.ZERO
+	await physics_frame
+	player.update_focus()
+	_check(player.get_focused_interactable() == keyboard_box, "aiming at stock box focuses it")
+	_check(player.hud.get_prompt_text().contains("Stock"), "stock box prompt shows stocking action")
+	var stock_before: int = keyboard_shelf.get_total_stock()
+	_check(player.try_interact(), "try_interact succeeds on focused stock box")
+	await process_frame
+	_check(
+		keyboard_shelf.get_total_stock() == stock_before + 1,
+		"interacting with stock box stocks one unit",
+	)
+	_check(keyboard_shelf.get_stock(0) == 1, "stocked unit lands in first bay")
+	_check(
+		keyboard_shelf.get_bay(0).get_node_or_null("Products/HeroKeyboard") != null,
+		"stocked bay display shows hero product",
+	)
+	keyboard_shelf.set_stock(0, 0)
+	_check(
+		(keyboard_shelf.get_bay(0).get_node("Products") as Node3D).get_child_count() == 0,
+		"emptying a stocked bay removes its display",
+	)
+	# Issue #3: oracle bot stocks a shelf from empty through the player path.
+	for bay_index: int in keyboard_shelf.get_bay_count():
+		keyboard_shelf.set_stock(bay_index, 0)
+	var bot: OracleBot = OracleBot.new(player)
+	var stocked: int = await bot.stock_shelf(keyboard_box, 2)
+	_check(stocked == 2, "oracle bot stocks two units via Player.try_interact()")
+	_check(keyboard_shelf.get_total_stock() == 2, "oracle bot stocking raises shelf total")
+	_check(keyboard_shelf.get_stock(0) == 2, "oracle bot fills first bay first")
+	# Issue #3: a full shelf is not over-stocked.
+	for bay_index: int in mouse_shelf.get_bay_count():
+		mouse_shelf.set_stock(bay_index, mouse_shelf.bay_capacity)
+	var full_total: int = mouse_shelf.get_total_stock()
+	_check(not mouse_box.stock_one(), "stock_one refuses a full shelf")
+	_check(mouse_shelf.get_total_stock() == full_total, "full shelf stock unchanged")
+	_check(not await bot.stock_one(mouse_box), "oracle bot does not over-stock a full shelf")
+	# Issue #3: seeded scenario replays deterministically.
+	var runner: ScenarioRunner = ScenarioRunner.new(player, shop)
+	var result_one: Dictionary = await runner.run(42)
+	var result_two: Dictionary = await runner.run(42)
+	_check(result_one.get("seed") == 42, "scenario runner records its seed")
+	_check(not (result_one.get("log") as Array).is_empty(), "scenario runner produces a log")
+	_check(result_one.get("log") == result_two.get("log"), "same seed replays identical log")
+	_check(
+		result_one.get("final_stock") == result_two.get("final_stock"),
+		"same seed replays identical final stock",
+	)
+	var final_stock: Dictionary = result_one.get("final_stock") as Dictionary
+	_check(
+		final_stock.has("HeroKeyboardShelf") and final_stock.has("HeroMouseShelf"),
+		"scenario final stock covers both shelves",
+	)
+	var scenario_total: int = 0
+	for counts: Variant in final_stock.values():
+		for count: Variant in counts as Array:
+			scenario_total += int(count)
+	_check(scenario_total > 0, "seeded scenario stocks shelves from empty")
 	_finish()
 
 

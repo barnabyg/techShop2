@@ -60,3 +60,13 @@ key grid with a cable trailing from the back; the mouse reads as a
 small rounded body with a dark scroll wheel on top. Aiming at a
 shelf shows `[E] <product name> - $<cost> (<tier> tier)`; E does not
 crash and does not change the displayed stock.
+
+### Stocking from a stock box (issue #3, manual/visual only)
+
+Use the same command above, then stand ~1.4 m from a stock box
+(keyboard: west side, z = 2.0; mouse: east side, z = 2.0), look
+straight at the crate/box, and confirm the prompt shows
+`[E] Stock <product name>`. Pressing E stocks one unit into the
+first bay below capacity of its shelf: an empty bay gains a hero
+product display. The automated stocking, oracle-bot and seeded
+scenario checks live in `tests/run_tests.gd` (issue #3 section).
