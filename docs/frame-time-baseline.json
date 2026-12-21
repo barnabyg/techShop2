@@ -1,0 +1,21 @@
+{
+	"frame_time_ms": {
+		"max": 9.0,
+		"mean": 8.33,
+		"p50": 8.0,
+		"p95": 9.0
+	},
+	"headless": false,
+	"mean_fps": 120.0,
+	"sample_frames": 300,
+	"stable": true,
+	"viewport": [
+		2560,
+		1440
+	],
+	"warmup_frames": 60,
+	"window": [
+		2560,
+		1440
+	]
+}
