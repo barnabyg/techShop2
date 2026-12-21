@@ -10,7 +10,11 @@ python tools/verify.py
 Linux/CI). It is non-mutating apart from the gitignored `.godot/`
 import cache. Gates, in order: `gdformat --check`, `gdlint`,
 `godot --headless --check-only --script` for every `.gd` file,
-headless automated tests (`tests/run_tests.gd`), Godot version pin
+headless automated tests (`tests/run_tests.gd`), Readability Gallery
+deterministic checks plus the golden-diff gate
+(`scripts/gallery_verify.gd`; the golden diff skips cleanly with an
+explicit message when no approved goldens or windowed captures are
+available — see `docs/gallery.md`), Godot version pin
 check against `tools/pins.json`, headless `--import`, and a 30-frame
 headless run of the main scene. Any non-zero exit or any
 `SCRIPT ERROR` / `ERROR:` / parse-error marker in output fails the run.
@@ -47,6 +51,23 @@ Expected: pointer locks, crosshair centred, warm ceiling lights and
 cool window light, WASD walks (walls block), aiming at the window
 shows `[E] Window - cool daylight`, E does not crash, Esc releases
 the pointer and a click re-locks it.
+
+### Readability Gallery capture (issue #5, windowed only)
+
+Headless capture is impossible (dummy rendering driver returns a
+null viewport texture — see `docs/gallery.md`). From the repository
+root, windowed:
+
+```powershell
+& $env:GODOT_BIN --path . -s scripts/capture_gallery.gd
+```
+
+Expected: five PNGs in `captures/gallery/` (`Front3m`, `Angle45`,
+`OnShelf`, `Top`, `Crop1p5m`), each 2560x1440, showing both stocked
+hero shelves (keyboard key grid + cable, mouse rounded body + scroll
+wheel). Add `-- --update-goldens` only when the captures are
+approved; they are copied to `captures/goldens/`. The deterministic
+gallery checks themselves run headless in `python tools/verify.py`.
 
 ### Hero shelf identifiability (issue #2, manual/visual only)
 
