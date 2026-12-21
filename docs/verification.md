@@ -29,6 +29,9 @@ There are no suppressions or warning baselines.
   and point `GODOT_BIN` at the extracted `*_win64_console.exe` /
   `godot.x86_64`. Dev/beta builds are not used.
 - gdtoolkit **4.8.0**: `python -m pip install "gdtoolkit==4.8.0"`.
+- Local Windows install (this machine, verified
+  `4.8.stable.official.6b1d9928d`):
+  `GODOT_BIN=C:\Users\Bob\Downloads\godot-4.8\Godot_v4.8-stable_win64_console.exe`.
 
 ## Inapplicable / deferred gates
 
@@ -42,6 +45,11 @@ There are no suppressions or warning baselines.
   by the manual test below on a real GPU/display.
 
 ## Manual test (one command)
+
+Double-click `run.bat` at the repository root (or run `run.bat` from a
+terminal). It resolves Godot from `GODOT_BIN`, then `PATH`, then common
+install/download locations, and forwards any extra arguments (e.g.
+`run.bat -- --spawn-customer`). The equivalent explicit command is:
 
 ```powershell
 & $env:GODOT_BIN --path . res://scenes/shop.tscn
