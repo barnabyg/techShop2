@@ -1,0 +1,24 @@
+name: verify
+on:
+  pull_request:
+  push:
+    branches: [main, "batch/**"]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "gdtoolkit==4.8.0"
+      - name: Download pinned Godot 4.8-stable
+        run: |
+          curl -L --fail -o godot.zip \
+            https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip
+          echo "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  godot.zip" | sha256sum --check
+          unzip -o godot.zip -d godot
+          chmod +x godot/Godot_v4.8-stable_linux.x86_64
+      - run: python tools/verify.py
+        env:
+          GODOT_BIN: ${{ github.workspace }}/godot/Godot_v4.8-stable_linux.x86_64

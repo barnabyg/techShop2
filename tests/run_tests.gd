@@ -1,0 +1,300 @@
+extends SceneTree
+
+## Headless smoke/unit checks for issue #1 (walkable empty shop).
+## Run: godot --headless -s tests/run_tests.gd
+## Exits 0 when every check passes, 1 otherwise.
+
+var _failures: Array[String] = []
+var _checks: int = 0
+
+
+func _check(condition: bool, label: String) -> void:
+	_checks += 1
+	if condition:
+		print("ok: " + label)
+	else:
+		_failures.append(label)
+		printerr("FAIL: " + label)
+
+
+func _initialize() -> void:
+	var packed: PackedScene = load("res://scenes/shop.tscn") as PackedScene
+	_check(packed != null, "shop.tscn loads")
+	if packed == null:
+		_finish()
+		return
+	var shop: Node = packed.instantiate()
+	root.add_child(shop)
+	await process_frame
+	await physics_frame
+	_check(shop is Shop, "shop root uses Shop script")
+	_check(is_equal_approx((shop as Shop).ROOM_WIDTH_X, 9.0), "room width is 9 m")
+	_check(is_equal_approx((shop as Shop).ROOM_DEPTH_Z, 6.0), "room depth is 6 m")
+	_check(is_equal_approx((shop as Shop).ROOM_HEIGHT, 3.0), "room height is 3 m")
+	for node_name in [
+		"Floor",
+		"WallSouth",
+		"WallEast",
+		"WallWest",
+		"WallNorthLeft",
+		"WindowGlass",
+		"CeilingFixture1",
+		"CeilingLight1",
+		"SunThroughWindow",
+		"WindowInteractable"
+	]:
+		_check(shop.get_node_or_null(node_name) != null, "scene contains " + node_name)
+	var ceiling_light: OmniLight3D = shop.get_node("CeilingLight1") as OmniLight3D
+	_check(ceiling_light.light_color.r > ceiling_light.light_color.b, "ceiling light is warm")
+	var sun: DirectionalLight3D = shop.get_node("SunThroughWindow") as DirectionalLight3D
+	_check(sun.light_color.b > sun.light_color.r, "window light is cool")
+	var player: Player = shop.get_node("Player") as Player
+	_check(player != null, "player present")
+	if player == null:
+		_finish()
+		return
+	_check(
+		player.global_position.x > -4.5 and player.global_position.x < 4.5, "spawn inside room (x)"
+	)
+	_check(
+		player.global_position.z > -3.0 and player.global_position.z < 3.0, "spawn inside room (z)"
+	)
+	_check(player.hud.is_crosshair_visible(), "crosshair visible")
+	_check(player.hud.get_prompt_text() == "", "prompt hidden before focus")
+	# Movement: hold forward for 10 physics frames, expect travel toward -Z.
+	var start_z: float = player.global_position.z
+	Input.action_press("move_forward")
+	for _i in range(10):
+		await physics_frame
+	Input.action_release("move_forward")
+	_check(player.global_position.z < start_z - 0.1, "WASD forward movement moves player")
+	# Focus: face the window from 2.6 m out (within interact_range).
+	player.global_position = Vector3(0.0, 0.1, -0.5)
+	player.rotation = Vector3.ZERO
+	player.head.rotation = Vector3.ZERO
+	await physics_frame
+	player.update_focus()
+	var window_target: Interactable = shop.get_node("WindowInteractable") as Interactable
+	_check(player.get_focused_interactable() == window_target, "aiming at window focuses it")
+	_check(player.hud.get_prompt_text().contains("Window"), "E prompt shows window text")
+	var interact_calls: Array[int] = [0]
+	window_target.interacted.connect(func(_t: Interactable) -> void: interact_calls[0] += 1)
+	_check(player.try_interact(), "try_interact succeeds on focused object")
+	_check(interact_calls[0] == 1, "interact() emits Interactable.interacted")
+	# Issue #2: catalog is data-driven, keyed by product_id.
+	var catalog: Catalog = Catalog.load_default()
+	_check(catalog.has_product("hero_keyboard"), "catalog has hero_keyboard")
+	_check(catalog.has_product("hero_mouse"), "catalog has hero_mouse")
+	for product_id: String in ["hero_keyboard", "hero_mouse"]:
+		_check(catalog.is_valid(product_id), "catalog entry valid: " + product_id)
+		_check(catalog.get_cost(product_id) > 0.0, "catalog cost recorded: " + product_id)
+		_check(catalog.get_tier(product_id) != "", "catalog tier recorded: " + product_id)
+		_check(
+			catalog.get_signature_feature(product_id) != "",
+			"catalog signature feature recorded: " + product_id,
+		)
+	_check(catalog.get_kind("hero_keyboard") == "keyboard", "hero_keyboard kind is keyboard")
+	_check(catalog.get_kind("hero_mouse") == "mouse", "hero_mouse kind is mouse")
+	_check(
+		catalog.get_signature_feature("hero_keyboard").contains("key grid"),
+		"keyboard signature feature names the key grid",
+	)
+	_check(
+		catalog.get_signature_feature("hero_mouse").contains("scroll wheel"),
+		"mouse signature feature names the scroll wheel",
+	)
+	# Issue #2: both hero shelves present, 3 distinct bays, inside the room.
+	var keyboard_shelf: Shelf = shop.get_node("HeroKeyboardShelf") as Shelf
+	var mouse_shelf: Shelf = shop.get_node("HeroMouseShelf") as Shelf
+	_check(keyboard_shelf != null and mouse_shelf != null, "both hero shelves present")
+	if keyboard_shelf == null or mouse_shelf == null:
+		_finish()
+		return
+	_check(keyboard_shelf.product_id == "hero_keyboard", "keyboard shelf product_id")
+	_check(mouse_shelf.product_id == "hero_mouse", "mouse shelf product_id")
+	_check(
+		keyboard_shelf.get_prompt_text().contains("Hero Mechanical Keyboard"),
+		"keyboard shelf prompt shows catalog name",
+	)
+	var shelves: Array[Shelf] = [keyboard_shelf, mouse_shelf]
+	for shelf: Shelf in shelves:
+		_check(shelf.get_bay_count() == 3, "shelf has 3 bays: " + shelf.name)
+		var previous_y: float = -1.0
+		for bay_index: int in 3:
+			var bay: Node3D = shelf.get_bay(bay_index)
+			_check(bay != null, "bay present: " + shelf.name + " bay " + str(bay_index))
+			if bay != null:
+				_check(
+					bay.global_position.y > previous_y,
+					"bay heights increase: " + shelf.name + " bay " + str(bay_index),
+				)
+				previous_y = bay.global_position.y
+	_check(
+		keyboard_shelf.global_position.x < -4.0 and keyboard_shelf.global_position.x > -4.5,
+		"keyboard shelf against west wall, inside room",
+	)
+	_check(
+		mouse_shelf.global_position.x > 4.0 and mouse_shelf.global_position.x < 4.5,
+		"mouse shelf against east wall, inside room",
+	)
+	_check(
+		keyboard_shelf.global_position.z > -3.0 and keyboard_shelf.global_position.z < 3.0,
+		"keyboard shelf z inside room",
+	)
+	_check(
+		mouse_shelf.global_position.z > -3.0 and mouse_shelf.global_position.z < 3.0,
+		"mouse shelf z inside room",
+	)
+	# Issue #2: hero keyboard geometry - key grid, cable, contrast.
+	for bay_index: int in 3:
+		if keyboard_shelf.get_stock(bay_index) <= 0:
+			continue
+		var keyboard: Node3D = (
+			keyboard_shelf.get_bay(bay_index).get_node_or_null("Products/HeroKeyboard") as Node3D
+		)
+		_check(keyboard != null, "stocked keyboard bay shows HeroKeyboard")
+		if keyboard == null:
+			continue
+		var base: MeshInstance3D = keyboard.get_node("Base") as MeshInstance3D
+		var plate_size: Vector3 = (base.mesh as BoxMesh).size
+		_check(
+			plate_size.x >= 0.35 and plate_size.z >= 0.12,
+			"keyboard plate footprint is hero-scale",
+		)
+		var key_grid: Node3D = keyboard.get_node("KeyGrid") as Node3D
+		_check(key_grid.get_child_count() >= 40, "keyboard key grid has at least 40 keys")
+		var first_key: MeshInstance3D = key_grid.get_child(0) as MeshInstance3D
+		_check(
+			first_key.material_override.albedo_color.r > base.material_override.albedo_color.r,
+			"keys contrast with keyboard plate",
+		)
+		var cable: Node3D = keyboard.get_node_or_null("Cable") as Node3D
+		_check(
+			cable != null and cable.get_child_count() >= 4,
+			"keyboard cable has at least 4 segments",
+		)
+	# Issue #2: hero mouse geometry - rounded body, scroll wheel on top.
+	for bay_index: int in 3:
+		if mouse_shelf.get_stock(bay_index) <= 0:
+			continue
+		var mouse: Node3D = (
+			mouse_shelf.get_bay(bay_index).get_node_or_null("Products/HeroMouse") as Node3D
+		)
+		_check(mouse != null, "stocked mouse bay shows HeroMouse")
+		if mouse == null:
+			continue
+		var body: MeshInstance3D = mouse.get_node("Body") as MeshInstance3D
+		_check(body.mesh is SphereMesh, "mouse body is rounded (SphereMesh)")
+		_check(
+			body.scale.y < body.scale.x and body.scale.y < body.scale.z,
+			"mouse body is a flattened ellipsoid",
+		)
+		_check(
+			(
+				body.scale.x >= 0.05
+				and body.scale.x <= 0.09
+				and body.scale.z >= 0.09
+				and body.scale.z <= 0.13
+			),
+			"mouse footprint is hero-scale",
+		)
+		var wheel: MeshInstance3D = mouse.get_node_or_null("ScrollWheel") as MeshInstance3D
+		_check(
+			wheel != null and wheel.mesh is CylinderMesh,
+			"mouse scroll wheel present (cylinder)",
+		)
+		if wheel != null:
+			_check(
+				wheel.global_position.y > body.global_position.y,
+				"scroll wheel sits above mouse body",
+			)
+	# Issue #2: aiming at a shelf focuses it and shows its prompt.
+	player.global_position = Vector3(-3.2, 0.1, 0.0)
+	player.rotation = Vector3(0.0, PI * 0.5, 0.0)
+	player.head.rotation = Vector3(-0.15, 0.0, 0.0)
+	await physics_frame
+	player.update_focus()
+	_check(
+		player.get_focused_interactable() == keyboard_shelf,
+		"aiming at keyboard shelf focuses it",
+	)
+	_check(
+		player.hud.get_prompt_text().contains("Hero Mechanical Keyboard"),
+		"shelf prompt shows product name",
+	)
+	player.head.rotation = Vector3.ZERO
+	# Issue #2: stock API, initialised from the catalog; interact is read-only.
+	var initial_mouse_stock: int = mouse_shelf.get_total_stock()
+	_check(
+		initial_mouse_stock == 3 * catalog.get_initial_stock_per_bay("hero_mouse"),
+		"mouse stock initialised from catalog",
+	)
+	var mouse_interact_calls: Array[int] = [0]
+	mouse_shelf.interacted.connect(func(_t: Interactable) -> void: mouse_interact_calls[0] += 1)
+	mouse_shelf.interact()
+	_check(mouse_interact_calls[0] == 1, "shelf interact() emits interacted")
+	_check(
+		mouse_shelf.get_total_stock() == initial_mouse_stock,
+		"shelf interact() does not mutate stock",
+	)
+	_check(mouse_shelf.take_one(0), "take_one succeeds on stocked bay")
+	_check(
+		mouse_shelf.get_stock(0) == catalog.get_initial_stock_per_bay("hero_mouse") - 1,
+		"take_one decrements the bay",
+	)
+	mouse_shelf.set_stock(0, 0)
+	_check(
+		(mouse_shelf.get_bay(0).get_node("Products") as Node3D).get_child_count() == 0,
+		"empty bay displays no product",
+	)
+	_check(not mouse_shelf.take_one(0), "take_one fails on empty bay")
+	mouse_shelf.set_stock(0, -5)
+	_check(mouse_shelf.get_stock(0) == 0, "set_stock clamps negative to 0")
+	mouse_shelf.set_stock(0, 99)
+	_check(mouse_shelf.get_stock(0) == mouse_shelf.bay_capacity, "set_stock clamps to bay_capacity")
+	_check(mouse_shelf.restock(0, 1) == mouse_shelf.bay_capacity, "restock clamps to bay_capacity")
+	# Issue #2: display is built from product_id, not hard-coded per scene.
+	var shelf_scene: PackedScene = load("res://scenes/shelf.tscn") as PackedScene
+	var standalone_mouse: Shelf = shelf_scene.instantiate() as Shelf
+	standalone_mouse.product_id = "hero_mouse"
+	root.add_child(standalone_mouse)
+	await process_frame
+	_check(
+		standalone_mouse.get_bay(0).get_node_or_null("Products/HeroMouse") != null,
+		"standalone mouse shelf builds HeroMouse from catalog",
+	)
+	_check(
+		standalone_mouse.get_bay(0).get_node_or_null("Products/HeroKeyboard") == null,
+		"mouse shelf has no keyboard",
+	)
+	var unknown_shelf: Shelf = shelf_scene.instantiate() as Shelf
+	unknown_shelf.product_id = "no_such_product"
+	root.add_child(unknown_shelf)
+	await process_frame
+	_check(
+		unknown_shelf.get_prompt_text().contains("Unknown"),
+		"unknown product_id shows Unknown prompt",
+	)
+	_check(unknown_shelf.get_total_stock() == 0, "unknown product has no stock")
+	_check(
+		(unknown_shelf.get_bay(0).get_node("Products") as Node3D).get_child_count() == 0,
+		"unknown product displays nothing",
+	)
+	# No focus when facing the south wall.
+	player.rotation = Vector3(0.0, PI, 0.0)
+	player.head.rotation = Vector3.ZERO
+	await physics_frame
+	player.update_focus()
+	_check(player.get_focused_interactable() == null, "no focus when not aiming at interactable")
+	_check(player.hud.get_prompt_text() == "", "prompt hidden when no focus")
+	_finish()
+
+
+func _finish() -> void:
+	print("checks: %d, failures: %d" % [_checks, _failures.size()])
+	if _failures.is_empty():
+		print("ALL TESTS PASSED")
+		quit(0)
+	else:
+		printerr("TESTS FAILED: " + ", ".join(_failures))
+		quit(1)

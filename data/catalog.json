@@ -1,0 +1,20 @@
+{
+  "hero_keyboard": {
+    "product_id": "hero_keyboard",
+    "name": "Hero Mechanical Keyboard",
+    "cost": 149.99,
+    "tier": "hero",
+    "signature_feature": "full key grid with coiled cable",
+    "kind": "keyboard",
+    "initial_stock_per_bay": 2
+  },
+  "hero_mouse": {
+    "product_id": "hero_mouse",
+    "name": "Hero Wireless Mouse",
+    "cost": 89.99,
+    "tier": "hero",
+    "signature_feature": "rounded body with scroll wheel",
+    "kind": "mouse",
+    "initial_stock_per_bay": 3
+  }
+}
