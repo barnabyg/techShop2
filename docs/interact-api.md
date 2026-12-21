@@ -126,7 +126,7 @@ semantics to do it.
   where `final_stock` maps shelf name to its per-bay `Array[int]`.
   The same seed replays the identical log and final stock.
 
-## Till, customer and one-click payment (defined by issue #4)
+## Till, customer and one-click payment (defined by issue #4; queue by issue #12)
 
 - Till scene: `scenes/till.tscn`, root `Till`
   (`scripts/till.gd`, extends `Interactable`), instanced in
@@ -141,21 +141,36 @@ semantics to do it.
   the parent when the parent is the `Shop` root (the shop.tscn
   layout) and re-resolved lazily in `interact()` if still unset;
   assigning `shop` by hand also works.
-- `Till.set_waiting_customer(customer, total)` stores the waiting
-  customer/total and sets `prompt_text` to
-  `"Accept payment - $<total>"` (e.g. `"Accept payment - $149.99"`).
-  `clear_waiting()` clears both and empties the prompt.
-  `get_waiting_customer()` / `get_waiting_total()` read them.
-  `get_queue_position()` is the queue spot 0.8 m north of the till
-  (2.5, 0.1, 1.9); `get_approach_position(distance = 1.4)` and
-  `get_approach_yaw()` (PI, facing south) say where a player should
-  stand and face to aim at the till.
-- `Till.interact()` with a waiting customer: plays the ding,
-  `Shop.add_money(total)`, calls `customer.begin_leaving()`, clears
-  the waiting state, then `super.interact()`. With no waiting
-  customer: no ding, no money, still `super.interact()`. The only
-  checkout path is `Player.try_interact() -> Till.interact()`:
-  one click / E accepts payment. There is no scanning and no change
+- Till queue (issue #12): the Till holds an ordered queue of
+  `{customer, total, arrived}` entries. A customer reserves a spot
+  when its pick succeeds via `reserve_queue_spot(customer, total)
+  -> int` (0 = front; re-reserving returns the existing index) and
+  registers on arrival via `register_arrival(customer)`. Only the
+  front entry sets the prompt, and only once it has arrived:
+  `prompt_text` is `"Accept payment - $<front total>"` (e.g.
+  `"Accept payment - $149.99"`), or empty when no customer is
+  waiting. `get_waiting_customer()` / `get_waiting_total()` read
+  the front entry (null / 0.0 when the queue is empty or the front
+  has not arrived). `get_queue_size()` counts every reserved or
+  waiting entry; `get_queue_customers()` lists them front-first.
+  `is_in_queue(customer)` / `get_queue_index(customer)` (-1 when
+  absent) locate an entry. `get_queue_position_for_index(index)`
+  is 0.8 m north of the till for index 0 (2.5, 0.1, 1.9) and 0.8 m
+  further north per successive rear spot (1.1, 0.3, ...);
+  `get_queue_position()` is index 0. `get_approach_position(
+  distance = 1.4)` and `get_approach_yaw()` (PI, facing south)
+  say where a player should stand and face to aim at the till.
+  `set_waiting_customer(customer, total)` is a compatibility shim
+  that enqueues the customer as arrived; `clear_waiting()` empties
+  the whole queue and the prompt.
+- `Till.interact()` pays the front customer only: plays the ding,
+  `Shop.add_money(total)`, calls `customer.begin_leaving()`, pops
+  the front, and advances the next already-waiting customer
+  physically to the front spot (via `Customer.advance_to_front()`)
+  before refreshing the prompt. With no arrived front customer:
+  no ding, no money, still `super.interact()`. The only checkout
+  path is `Player.try_interact() -> Till.interact()`: one click /
+  E accepts payment. There is no scanning and no change
   calculation.
 - Shop money: `scripts/shop.gd` holds `money: float`, readable via
   `Shop.get_money()` and changed via `Shop.add_money(amount)`.
@@ -168,12 +183,23 @@ semantics to do it.
   It moves with `move_and_slide()` toward waypoints inside
   x in [-3.2, 3.2], z in [-2.4, 2.4]: the x=0 centre corridor,
   then the shelf approach (1.4 m toward the room centre from the
-  shelf, at the shelf's z), then the till queue spot. Picking calls
-  the real `Shelf.take_one_from_first_stocked()`; on failure the
-  customer leaves without queueing. `get_carried_product_id()` and
-  `get_total()` (the catalog cost of the picked item) report the
-  pick. `begin_leaving()` starts the exit walk to (0, 0.1, -2.4)
-  and frees the customer on arrival.
+  shelf, at the shelf's z), then its own till queue spot.
+  Customers live on collision layer 4 (mask 1) so they collide
+  with floor/walls/player but not each other, and several can be
+  spawned at the same position. Picking calls the real
+  `Shelf.take_one_from_first_stocked()`; on success the customer
+  reserves a queue spot from the Till and registers via
+  `register_arrival()` on arrival, on failure it leaves without
+  queueing. `get_queue_index()` / `get_queue_position()` report
+  the reserved spot. When the front customer is paid, a WAITING
+  rear customer is moved to the front spot by
+  `advance_to_front()` (TO_TILL with an advancing flag, so
+  arrival re-enters WAITING without re-registering). Customers
+  still walking to a rear spot keep their reserved spot.
+  `get_carried_product_id()` and `get_total()` (the catalog cost
+  of the picked item) report the pick. `begin_leaving()` starts
+  the exit walk to (0, 0.1, -2.4) and frees the customer on
+  arrival.
 - `Shop.spawn_customer(product_id) -> Customer` instantiates
   `scenes/customer.tscn`, aims it at the shelf carrying
   `product_id` and at the `Till`, adds it at (0, 0.1, -2.4), and
