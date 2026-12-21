@@ -11,7 +11,8 @@ extends CharacterBody3D
 ## along waypoints kept inside x in [-3.2, 3.2] and z in [-2.4, 2.4]:
 ## down the x=0 centre corridor, then out to the shelf approach
 ## (1.4 m toward the room centre from the shelf, z = shelf z), and on
-## to the till queue spot. No waypoint comes within 0.8 m of a wall
+## to its own till queue spot (reserved from the Till on pick, so
+## waiting customers never share a spot). No waypoint comes within 0.8 m of a wall
 ## or shelf, so the capsule does not clip.
 
 const STATE_SPAWN: StringName = &"SPAWN"
@@ -27,7 +28,6 @@ const BROWSE_TIME: float = 0.6
 const PICK_TIME: float = 0.2
 const ARRIVAL_RADIUS: float = 0.15
 const SPEED: float = 2.0
-const TILL_QUEUE_POSITION: Vector3 = Vector3(2.5, 0.1, 1.9)
 const EXIT_POSITION: Vector3 = Vector3(0.0, 0.1, -2.4)
 
 var product_id: String = ""
@@ -42,10 +42,20 @@ var _pick_timer: float = 0.0
 var _carried_product_id: String = ""
 var _total: float = 0.0
 var _catalog: Catalog = Catalog.new()
+var _queue_index: int = 0
+var _queue_position: Vector3 = Vector3.ZERO
+var _is_advancing: bool = false
 
 
 func _ready() -> void:
 	_catalog = Catalog.load_default()
+	# Customers live on layer 4 and collide only with layer 1 (floor,
+	# walls, player). Customer-customer collision is disabled so
+	# several customers spawned at the same position walk independently
+	# instead of depenetrating through each other; queue spots keep
+	# waiting customers distinct.
+	collision_layer = 4
+	collision_mask = 1
 	velocity = Vector3.ZERO
 
 
@@ -69,6 +79,16 @@ func get_target_till() -> Till:
 	return target_till
 
 
+## Queue spot index reserved from the Till (0 = front).
+func get_queue_index() -> int:
+	return _queue_index
+
+
+## The Till queue spot this customer is walking to / waiting at.
+func get_queue_position() -> Vector3:
+	return _queue_position
+
+
 func start_journey() -> void:
 	if target_shelf == null or not is_instance_valid(target_shelf):
 		_begin_leaving()
@@ -83,6 +103,22 @@ func start_journey() -> void:
 
 func begin_leaving() -> void:
 	_begin_leaving()
+
+
+## Walks from a rear queue spot to the front spot after the front
+## customer was paid. Already registered with the Till, so arrival
+## only re-enters WAITING without re-registering.
+func advance_to_front() -> void:
+	if state != STATE_WAITING:
+		return
+	if target_till == null or not is_instance_valid(target_till):
+		return
+	_queue_index = 0
+	_queue_position = target_till.get_queue_position()
+	_waypoints = [_queue_position]
+	_waypoint_index = 0
+	_is_advancing = true
+	state = STATE_TO_TILL
 
 
 func _begin_leaving() -> void:
@@ -157,8 +193,10 @@ func _on_waypoints_done() -> void:
 			state = STATE_BROWSING
 		STATE_TO_TILL:
 			_face_till()
-			if target_till != null and is_instance_valid(target_till):
-				target_till.set_waiting_customer(self, _total)
+			if _is_advancing:
+				_is_advancing = false
+			elif target_till != null and is_instance_valid(target_till):
+				target_till.register_arrival(self)
 			state = STATE_WAITING
 		STATE_LEAVING:
 			queue_free()
@@ -174,10 +212,12 @@ func _finish_pick() -> void:
 		_carried_product_id = picked_id
 		_total = _catalog.get_cost(picked_id) if _catalog.is_valid(picked_id) else 0.0
 		if target_till != null and is_instance_valid(target_till):
+			_queue_index = target_till.reserve_queue_spot(self, _total)
+			_queue_position = target_till.get_queue_position_for_index(_queue_index)
 			_waypoints = [
 				Vector3(0.0, 0.1, 0.0),
 				Vector3(0.0, 0.1, 1.9),
-				TILL_QUEUE_POSITION,
+				_queue_position,
 			]
 			_waypoint_index = 0
 			state = STATE_TO_TILL
