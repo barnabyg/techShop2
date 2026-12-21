@@ -10,7 +10,11 @@ python tools/verify.py
 Linux/CI). It is non-mutating apart from the gitignored `.godot/`
 import cache. Gates, in order: `gdformat --check`, `gdlint`,
 `godot --headless --check-only --script` for every `.gd` file,
-headless automated tests (`tests/run_tests.gd`), Godot version pin
+headless automated tests (`tests/run_tests.gd`), Readability Gallery
+deterministic checks plus the golden-diff gate
+(`scripts/gallery_verify.gd`; the golden diff skips cleanly with an
+explicit message when no approved goldens or windowed captures are
+available — see `docs/gallery.md`), Godot version pin
 check against `tools/pins.json`, headless `--import`, and a 30-frame
 headless run of the main scene. Any non-zero exit or any
 `SCRIPT ERROR` / `ERROR:` / parse-error marker in output fails the run.
@@ -48,6 +52,23 @@ cool window light, WASD walks (walls block), aiming at the window
 shows `[E] Window - cool daylight`, E does not crash, Esc releases
 the pointer and a click re-locks it.
 
+### Readability Gallery capture (issue #5, windowed only)
+
+Headless capture is impossible (dummy rendering driver returns a
+null viewport texture — see `docs/gallery.md`). From the repository
+root, windowed:
+
+```powershell
+& $env:GODOT_BIN --path . -s scripts/capture_gallery.gd
+```
+
+Expected: five PNGs in `captures/gallery/` (`Front3m`, `Angle45`,
+`OnShelf`, `Top`, `Crop1p5m`), each 2560x1440, showing both stocked
+hero shelves (keyboard key grid + cable, mouse rounded body + scroll
+wheel). Add `-- --update-goldens` only when the captures are
+approved; they are copied to `captures/goldens/`. The deterministic
+gallery checks themselves run headless in `python tools/verify.py`.
+
 ### Hero shelf identifiability (issue #2, manual/visual only)
 
 Headless tests check geometry proxies (key-grid count, cable
@@ -60,3 +81,32 @@ key grid with a cable trailing from the back; the mouse reads as a
 small rounded body with a dark scroll wheel on top. Aiming at a
 shelf shows `[E] <product name> - $<cost> (<tier> tier)`; E does not
 crash and does not change the displayed stock.
+
+### Stocking from a stock box (issue #3, manual/visual only)
+
+Use the same command above, then stand ~1.4 m from a stock box
+(keyboard: west side, z = 2.0; mouse: east side, z = 2.0), look
+straight at the crate/box, and confirm the prompt shows
+`[E] Stock <product name>`. Pressing E stocks one unit into the
+first bay below capacity of its shelf: an empty bay gains a hero
+product display. The automated stocking, oracle-bot and seeded
+scenario checks live in `tests/run_tests.gd` (issue #3 section).
+
+### Customer and one-click till payment (issue #4, manual/visual only)
+
+```powershell
+& $env:GODOT_BIN --path . res://scenes/shop.tscn -- --spawn-customer
+```
+
+Expected: a customer spawns at the north centre, walks the centre
+corridor to the first stocked shelf (keyboard, west wall), browses
+briefly, picks one unit, then queues at (2.5, 0, 1.9) in front of
+the till on the south wall. Stock via a stock box first if the
+shelf is empty (the customer leaves without queueing if the pick
+fails). Stand ~1.4 m north of the till (z = 1.3) facing south:
+the prompt shows `[E] Accept payment - $<total>`. Pressing E once
+plays the register ding, adds the total to the shop money, clears
+the prompt, and the customer walks back to the north exit and
+disappears. Aiming at the till with no customer waiting shows no
+prompt. The automated customer, till and `SaleBot` full-sale checks
+live in `tests/run_tests.gd` (issue #4 section).

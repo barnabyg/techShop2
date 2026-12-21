@@ -77,3 +77,120 @@ emits the signal; the window is a no-op focus target proving the flow.
 Adding a shelf means instantiating `scenes/shelf.tscn` inside
 `scenes/shop.tscn`. Do not change `Player`, `Interactable`, or `HUD`
 semantics to do it.
+
+## Stocking (defined by issue #3)
+
+- Stock box scene: `scenes/stock_box.tscn`, root `StockBox`
+  (`scripts/stock_box.gd`, extends `Interactable`), with a
+  `CollisionShape3D`, a `FocusIndicator`, and a visible crate + box
+  mesh. Exported `target_shelf: NodePath` points at exactly one
+  `Shelf` (one stock box per hero shelf in `scenes/shop.tscn`:
+  `KeyboardStockBox` at (-3.9, 0, 2.0) targeting `HeroKeyboardShelf`,
+  `MouseStockBox` at (3.9, 0, 2.0) targeting `HeroMouseShelf`).
+  Boxes sit beside the shelves so the interact ray is not occluded
+  by the shelf. The prompt is set from the catalog
+  (`"Stock <name>"`); a missing/invalid target makes it
+  non-focusable.
+- `get_target_shelf() -> Shelf` (null when unset/invalid),
+  `get_product_id() -> String` (the target shelf's product, falling
+  back to the exported `product_id`).
+- `stock_one() -> bool`: adds one unit via `Shelf.restock()` to the
+  first bay below `bay_capacity`; `false` when there is no valid
+  target or every bay is full. `interact()` calls `stock_one()` and
+  then `super.interact()`, so the player path is
+  `Player.try_interact() -> StockBox.interact()`. The bay display
+  refreshes through the shelf: stock > 0 shows one hero unit, 0
+  shows nothing. `Shelf.interact()` remains read-only.
+- `get_approach_position(distance = 1.4) -> Vector3` and
+  `get_approach_yaw() -> float`: where a player should stand (1.4 m
+  toward the room centre along X) and face to aim at the box.
+
+### Oracle bot and scenario runner
+
+- `OracleBot` (`scripts/oracle_bot.gd`, `RefCounted`, built with
+  `OracleBot.new(player)`): `aim_at(stock_box) -> bool` positions
+  and aims the player, waits a physics frame, calls
+  `update_focus()`, and returns true only when the box is focused.
+  `stock_one(stock_box) -> bool` then calls `try_interact()`, awaits
+  a frame, and returns true only when the shelf total rose by one.
+  `stock_shelf(stock_box, count) -> int` repeats that and returns
+  how many stockings succeeded. It never calls `Shelf.restock()`
+  directly - all stock changes go through the real interact path.
+- `ScenarioRunner` (`scripts/scenario_runner.gd`, `RefCounted`,
+  built with `ScenarioRunner.new(player, shop)`): `run(seed) ->
+  Dictionary` is async. It empties every `Shelf`, then for each
+  `StockBox` (sorted by name) performs `rng.randi_range(2, 5)`
+  oracle stockings, the count drawn from a
+  `RandomNumberGenerator` seeded with `seed`. It returns
+  `{"seed": int, "log": Array[String], "final_stock": Dictionary}`
+  where `final_stock` maps shelf name to its per-bay `Array[int]`.
+  The same seed replays the identical log and final stock.
+
+## Till, customer and one-click payment (defined by issue #4)
+
+- Till scene: `scenes/till.tscn`, root `Till`
+  (`scripts/till.gd`, extends `Interactable`), instanced in
+  `scenes/shop.tscn` at (2.5, 0, 2.7) along the south wall, facing
+  north. It has a `CollisionShape3D`, a `FocusIndicator`, a counter
+  mesh, and an `AudioStreamPlayer3D` child `DingPlayer`. The
+  register ding is an `AudioStreamWAV` sine burst (1567.981 Hz,
+  0.35 s, decaying envelope) generated in code in `_ready()`; there
+  is no external audio asset. Initially `prompt_text` is empty, so
+  the till is not focusable.
+- Till shop wiring: `Till.shop: Shop` is resolved in `_ready()` from
+  the parent when the parent is the `Shop` root (the shop.tscn
+  layout) and re-resolved lazily in `interact()` if still unset;
+  assigning `shop` by hand also works.
+- `Till.set_waiting_customer(customer, total)` stores the waiting
+  customer/total and sets `prompt_text` to
+  `"Accept payment - $<total>"` (e.g. `"Accept payment - $149.99"`).
+  `clear_waiting()` clears both and empties the prompt.
+  `get_waiting_customer()` / `get_waiting_total()` read them.
+  `get_queue_position()` is the queue spot 0.8 m north of the till
+  (2.5, 0.1, 1.9); `get_approach_position(distance = 1.4)` and
+  `get_approach_yaw()` (PI, facing south) say where a player should
+  stand and face to aim at the till.
+- `Till.interact()` with a waiting customer: plays the ding,
+  `Shop.add_money(total)`, calls `customer.begin_leaving()`, clears
+  the waiting state, then `super.interact()`. With no waiting
+  customer: no ding, no money, still `super.interact()`. The only
+  checkout path is `Player.try_interact() -> Till.interact()`:
+  one click / E accepts payment. There is no scanning and no change
+  calculation.
+- Shop money: `scripts/shop.gd` holds `money: float`, readable via
+  `Shop.get_money()` and changed via `Shop.add_money(amount)`.
+- Customer: `scenes/customer.tscn`, root `Customer`
+  (`scripts/customer.gd`, extends `CharacterBody3D`, capsule
+  collision shape and visible capsule body mesh). States
+  (`StringName` constants, readable via `get_state()` and the
+  public `state` var): `SPAWN -> TO_SHELF -> BROWSING` (0.6 s
+  timer) `-> PICKING -> TO_TILL -> WAITING -> LEAVING`, then freed.
+  It moves with `move_and_slide()` toward waypoints inside
+  x in [-3.2, 3.2], z in [-2.4, 2.4]: the x=0 centre corridor,
+  then the shelf approach (1.4 m toward the room centre from the
+  shelf, at the shelf's z), then the till queue spot. Picking calls
+  the real `Shelf.take_one_from_first_stocked()`; on failure the
+  customer leaves without queueing. `get_carried_product_id()` and
+  `get_total()` (the catalog cost of the picked item) report the
+  pick. `begin_leaving()` starts the exit walk to (0, 0.1, -2.4)
+  and frees the customer on arrival.
+- `Shop.spawn_customer(product_id) -> Customer` instantiates
+  `scenes/customer.tscn`, aims it at the shelf carrying
+  `product_id` and at the `Till`, adds it at (0, 0.1, -2.4), and
+  starts its journey. It returns null when the scene or a matching
+  shelf is missing. The shop does **not** auto-spawn on `_ready()`;
+  it spawns one customer deferred only when the user args contain
+  `--spawn-customer` (`OS.get_cmdline_user_args()`), for manual
+  testing.
+- Sale oracle: `SaleBot` (`scripts/sale_bot.gd`, `RefCounted`).
+  `run_sale(shop, player, stock_box) -> Dictionary` is async: it
+  empties the target shelf, stocks one unit via `OracleBot`
+  (real player path), `Shop.spawn_customer(stock_box.get_product_id())`,
+  waits (frame-capped) for the customer to reach `WAITING`, aims
+  the player at the till and verifies focus, then calls
+  `player.try_interact()`. It returns
+  `{"success": bool, "money_before": float, "money_after": float,
+  "product_id": String, "log": Array[String]}`; `success` requires
+  the money to rise by exactly the catalog cost and the customer
+  to leave and be freed. Stock and pay go through real interact
+  APIs; the pick is the customer's own shelf call.

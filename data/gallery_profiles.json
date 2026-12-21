@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "capture": {
+    "width": 2560,
+    "height": 1440,
+    "views": [
+      "Front3m",
+      "Angle45",
+      "OnShelf",
+      "Top",
+      "Crop1p5m"
+    ]
+  },
+  "golden": {
+    "max_diff_percent": 1.0,
+    "pixel_tolerance": 32
+  },
+  "products": {
+    "hero_keyboard": {
+      "kind": "keyboard",
+      "display_name": "HeroKeyboard",
+      "silhouette": {
+        "expected_key_count": 55,
+        "min_key_count": 55,
+        "expected_cable_segments": 6,
+        "min_cable_segments": 6,
+        "plate_min_size": [0.4, 0.015, 0.13],
+        "plate_max_size": [0.5, 0.04, 0.2]
+      },
+      "scale": {
+        "plate_min_size": [0.4, 0.015, 0.13],
+        "plate_max_size": [0.5, 0.04, 0.2]
+      },
+      "palette": [
+        [0.12, 0.12, 0.14],
+        [0.78, 0.78, 0.8],
+        [0.66, 0.66, 0.7],
+        [0.05, 0.05, 0.06]
+      ],
+      "palette_tolerance": 0.02
+    },
+    "hero_mouse": {
+      "kind": "mouse",
+      "display_name": "HeroMouse",
+      "silhouette": {
+        "body_mesh": "SphereMesh",
+        "wheel_mesh": "CylinderMesh",
+        "wheel_above_body": true,
+        "flattened": true
+      },
+      "scale": {
+        "body_min_scale": [0.05, 0.015, 0.09],
+        "body_max_scale": [0.09, 0.035, 0.13]
+      },
+      "palette": [
+        [0.85, 0.85, 0.88],
+        [0.05, 0.05, 0.06]
+      ],
+      "palette_tolerance": 0.02
+    }
+  }
+}

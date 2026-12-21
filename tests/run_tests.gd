@@ -287,6 +287,407 @@ func _initialize() -> void:
 	player.update_focus()
 	_check(player.get_focused_interactable() == null, "no focus when not aiming at interactable")
 	_check(player.hud.get_prompt_text() == "", "prompt hidden when no focus")
+	# Issue #3: stock boxes present, targeted unambiguously, naming their product.
+	var keyboard_box: StockBox = shop.get_node("KeyboardStockBox") as StockBox
+	var mouse_box: StockBox = shop.get_node("MouseStockBox") as StockBox
+	_check(keyboard_box != null and mouse_box != null, "both stock boxes present")
+	if keyboard_box == null or mouse_box == null:
+		_finish()
+		return
+	_check(
+		keyboard_box.get_target_shelf() == keyboard_shelf,
+		"keyboard stock box targets keyboard shelf",
+	)
+	_check(mouse_box.get_target_shelf() == mouse_shelf, "mouse stock box targets mouse shelf")
+	_check(keyboard_box.get_product_id() == "hero_keyboard", "keyboard stock box product_id")
+	_check(
+		keyboard_box.get_prompt_text().contains("Hero Mechanical Keyboard"),
+		"keyboard stock box prompt names its product",
+	)
+	_check(
+		mouse_box.get_prompt_text().contains("Hero Wireless Mouse"),
+		"mouse stock box prompt names its product",
+	)
+	_check(
+		keyboard_box.get_node_or_null("CollisionShape3D") != null,
+		"stock box has a collision shape",
+	)
+	_check(
+		keyboard_box.get_node_or_null("FocusIndicator") != null,
+		"stock box has a FocusIndicator",
+	)
+	_check(
+		(
+			keyboard_box.get_node_or_null("Box") != null
+			and keyboard_box.get_node_or_null("Crate") != null
+		),
+		"stock box has a visible box mesh",
+	)
+	# Issue #3: player path - focus the box, try_interact() stocks one unit
+	# and the bay display goes from empty to showing the hero product.
+	for bay_index: int in keyboard_shelf.get_bay_count():
+		keyboard_shelf.set_stock(bay_index, 0)
+	_check(
+		(keyboard_shelf.get_bay(0).get_node("Products") as Node3D).get_child_count() == 0,
+		"unstocked bay displays empty",
+	)
+	player.global_position = keyboard_box.get_approach_position()
+	player.rotation = Vector3(0.0, keyboard_box.get_approach_yaw(), 0.0)
+	player.head.rotation = Vector3.ZERO
+	await physics_frame
+	player.update_focus()
+	_check(player.get_focused_interactable() == keyboard_box, "aiming at stock box focuses it")
+	_check(player.hud.get_prompt_text().contains("Stock"), "stock box prompt shows stocking action")
+	var stock_before: int = keyboard_shelf.get_total_stock()
+	_check(player.try_interact(), "try_interact succeeds on focused stock box")
+	await process_frame
+	_check(
+		keyboard_shelf.get_total_stock() == stock_before + 1,
+		"interacting with stock box stocks one unit",
+	)
+	_check(keyboard_shelf.get_stock(0) == 1, "stocked unit lands in first bay")
+	_check(
+		keyboard_shelf.get_bay(0).get_node_or_null("Products/HeroKeyboard") != null,
+		"stocked bay display shows hero product",
+	)
+	keyboard_shelf.set_stock(0, 0)
+	_check(
+		(keyboard_shelf.get_bay(0).get_node("Products") as Node3D).get_child_count() == 0,
+		"emptying a stocked bay removes its display",
+	)
+	# Issue #3: oracle bot stocks a shelf from empty through the player path.
+	for bay_index: int in keyboard_shelf.get_bay_count():
+		keyboard_shelf.set_stock(bay_index, 0)
+	var bot: OracleBot = OracleBot.new(player)
+	var stocked: int = await bot.stock_shelf(keyboard_box, 2)
+	_check(stocked == 2, "oracle bot stocks two units via Player.try_interact()")
+	_check(keyboard_shelf.get_total_stock() == 2, "oracle bot stocking raises shelf total")
+	_check(keyboard_shelf.get_stock(0) == 2, "oracle bot fills first bay first")
+	# Issue #3: a full shelf is not over-stocked.
+	for bay_index: int in mouse_shelf.get_bay_count():
+		mouse_shelf.set_stock(bay_index, mouse_shelf.bay_capacity)
+	var full_total: int = mouse_shelf.get_total_stock()
+	_check(not mouse_box.stock_one(), "stock_one refuses a full shelf")
+	_check(mouse_shelf.get_total_stock() == full_total, "full shelf stock unchanged")
+	_check(not await bot.stock_one(mouse_box), "oracle bot does not over-stock a full shelf")
+	# Issue #3: seeded scenario replays deterministically.
+	var runner: ScenarioRunner = ScenarioRunner.new(player, shop)
+	var result_one: Dictionary = await runner.run(42)
+	var result_two: Dictionary = await runner.run(42)
+	_check(result_one.get("seed") == 42, "scenario runner records its seed")
+	_check(not (result_one.get("log") as Array).is_empty(), "scenario runner produces a log")
+	_check(result_one.get("log") == result_two.get("log"), "same seed replays identical log")
+	_check(
+		result_one.get("final_stock") == result_two.get("final_stock"),
+		"same seed replays identical final stock",
+	)
+	var final_stock: Dictionary = result_one.get("final_stock") as Dictionary
+	_check(
+		final_stock.has("HeroKeyboardShelf") and final_stock.has("HeroMouseShelf"),
+		"scenario final stock covers both shelves",
+	)
+	var scenario_total: int = 0
+	for counts: Variant in final_stock.values():
+		for count: Variant in counts as Array:
+			scenario_total += int(count)
+	_check(scenario_total > 0, "seeded scenario stocks shelves from empty")
+	# Issue #5: Readability Gallery - scene, fixed cameras, stocked shelves.
+	var gallery_packed: PackedScene = load("res://scenes/gallery.tscn") as PackedScene
+	_check(gallery_packed != null, "gallery.tscn loads")
+	if gallery_packed == null:
+		_finish()
+		return
+	var gallery: Gallery = gallery_packed.instantiate() as Gallery
+	root.add_child(gallery)
+	await process_frame
+	await process_frame
+	_check(gallery != null, "gallery root uses Gallery script")
+	for view_name: String in Gallery.VIEW_NAMES:
+		var camera: Camera3D = gallery.get_camera(view_name)
+		_check(camera != null, "gallery camera present: " + view_name)
+		if camera != null:
+			_check(not camera.current, "gallery camera initially non-current: " + view_name)
+			var view_target: Vector3 = gallery.get_view_target(view_name)
+			# Front/Angle/Crop/OnShelf distances are horizontal (XZ); Top is vertical.
+			var view_offset: Vector3 = camera.global_position - view_target
+			var measured_distance: float = (
+				absf(view_offset.y)
+				if view_name == "Top"
+				else Vector2(view_offset.x, view_offset.z).length()
+			)
+			_check(
+				is_equal_approx(measured_distance, gallery.get_view_distance(view_name)),
+				"gallery camera distance: " + view_name,
+			)
+	var front_camera: Camera3D = gallery.get_camera("Front3m")
+	_check(
+		(
+			front_camera != null
+			and is_equal_approx(front_camera.global_position.z, 3.0)
+			and is_equal_approx(front_camera.global_position.y, Gallery.FRONT_HEIGHT)
+		),
+		"Front3m is 3.0 m in front at eye height",
+	)
+	var crop_camera: Camera3D = gallery.get_camera("Crop1p5m")
+	_check(
+		(
+			crop_camera != null
+			and is_equal_approx(crop_camera.global_position.z, 1.5)
+			and is_equal_approx(crop_camera.global_position.y, Gallery.CROP_HEIGHT)
+		),
+		"Crop1p5m is 1.5 m in front of the keyboard shelf",
+	)
+	var angle_camera: Camera3D = gallery.get_camera("Angle45")
+	if angle_camera != null:
+		var angle_offset: Vector3 = (
+			angle_camera.global_position - gallery.get_view_target("Angle45")
+		)
+		var angle_horizontal: Vector2 = Vector2(angle_offset.x, angle_offset.z)
+		_check(
+			is_equal_approx(angle_horizontal.length(), Gallery.ANGLE45_DISTANCE),
+			"Angle45 horizontal distance is 3.0 m",
+		)
+		_check(
+			(
+				absf(
+					(
+						atan2(angle_horizontal.x, angle_horizontal.y)
+						- deg_to_rad(Gallery.ANGLE45_DEGREES)
+					)
+				)
+				< 0.01
+			),
+			"Angle45 is offset 45 degrees from front",
+		)
+	else:
+		_check(false, "Angle45 present for angle check")
+	var top_camera: Camera3D = gallery.get_camera("Top")
+	_check(
+		top_camera != null and -top_camera.global_transform.basis.z.y < -0.99,
+		"Top camera looks down",
+	)
+	_check(
+		(
+			top_camera != null
+			and top_camera.global_position.y > gallery.get_view_target("Top").y + 2.9
+		),
+		"Top camera is above its target",
+	)
+	var on_shelf_camera: Camera3D = gallery.get_camera("OnShelf")
+	_check(
+		(
+			on_shelf_camera != null
+			and absf(on_shelf_camera.global_position.y - Gallery.ON_SHELF_HEIGHT) < 0.05
+		),
+		"OnShelf camera is at shelf height",
+	)
+	var gallery_keyboard: Shelf = gallery.get_node_or_null("HeroKeyboardShelf") as Shelf
+	var gallery_mouse: Shelf = gallery.get_node_or_null("HeroMouseShelf") as Shelf
+	_check(gallery_keyboard != null and gallery_mouse != null, "gallery has both hero shelves")
+	if gallery_keyboard == null or gallery_mouse == null:
+		_finish()
+		return
+	_check(gallery_keyboard.product_id == "hero_keyboard", "gallery keyboard shelf product_id")
+	_check(gallery_mouse.product_id == "hero_mouse", "gallery mouse shelf product_id")
+	_check(gallery_keyboard.get_total_stock() > 0, "gallery keyboard shelf is stocked")
+	_check(gallery_mouse.get_total_stock() > 0, "gallery mouse shelf is stocked")
+	# Issue #5: deterministic GalleryChecks report all PASS for the heroes.
+	var gallery_results: Dictionary = GalleryChecks.load_default().run_checks(gallery)
+	_check(
+		bool(gallery_results.get("passed", false)),
+		"GalleryChecks all PASS for hero products",
+	)
+	var gallery_check_list: Array = []
+	if gallery_results.get("checks") is Array:
+		gallery_check_list = gallery_results["checks"] as Array
+	_check(gallery_check_list.size() == 6, "GalleryChecks reports 6 checks (2 products x 3)")
+	for entry: Variant in gallery_check_list:
+		if entry is Dictionary:
+			var entry_dict: Dictionary = entry as Dictionary
+			_check(
+				bool(entry_dict.get("passed", false)),
+				(
+					"gallery-check passes: %s %s"
+					% [String(entry_dict.get("product", "")), String(entry_dict.get("check", ""))]
+				),
+			)
+	# Issue #5: a deliberately broken profile (too-small scale limit) FAILs.
+	var broken_profile: Dictionary = GalleryChecks.load_default().get_profile().duplicate(true)
+	var broken_products: Dictionary = broken_profile["products"] as Dictionary
+	var broken_keyboard: Dictionary = broken_products["hero_keyboard"] as Dictionary
+	var broken_scale: Dictionary = broken_keyboard["scale"] as Dictionary
+	var broken_max: Array = broken_scale["plate_max_size"] as Array
+	broken_max[0] = 0.1
+	broken_scale["plate_max_size"] = broken_max
+	broken_keyboard["scale"] = broken_scale
+	broken_products["hero_keyboard"] = broken_keyboard
+	broken_profile["products"] = broken_products
+	var broken_results: Dictionary = GalleryChecks.new(broken_profile).run_checks(gallery)
+	_check(
+		not bool(broken_results.get("passed", false)),
+		"GalleryChecks fails with too-small scale limit",
+	)
+	var found_broken_scale: bool = false
+	if broken_results.get("checks") is Array:
+		for entry: Variant in broken_results["checks"] as Array:
+			if (
+				entry is Dictionary
+				and String((entry as Dictionary).get("product", "")) == "hero_keyboard"
+				and String((entry as Dictionary).get("check", "")) == "scale"
+				and not bool((entry as Dictionary).get("passed", false))
+			):
+				found_broken_scale = true
+	_check(found_broken_scale, "broken profile fails hero_keyboard scale specifically")
+	# Issue #5: golden diff passes for identical PNGs and fails for changed ones.
+	var golden_base: String = ProjectSettings.globalize_path("user://gallery_golden_test")
+	DirAccess.make_dir_recursive_absolute(golden_base + "/captures")
+	DirAccess.make_dir_recursive_absolute(golden_base + "/goldens")
+	var golden_image: Image = Image.create(8, 8, false, Image.FORMAT_RGB8)
+	golden_image.fill(Color(0.5, 0.5, 0.5))
+	golden_image.save_png(golden_base + "/goldens/Front3m.png")
+	golden_image.save_png(golden_base + "/captures/Front3m.png")
+	var identical_result: Dictionary = GalleryChecks.check_goldens(
+		"user://gallery_golden_test/captures", "user://gallery_golden_test/goldens"
+	)
+	_check(
+		(
+			bool(identical_result.get("passed", false))
+			and not bool(identical_result.get("skipped", false))
+		),
+		"golden diff passes for identical captures",
+	)
+	var changed_image: Image = Image.create(8, 8, false, Image.FORMAT_RGB8)
+	changed_image.fill(Color(1.0, 0.0, 0.0))
+	changed_image.save_png(golden_base + "/captures/Front3m.png")
+	var different_result: Dictionary = GalleryChecks.check_goldens(
+		"user://gallery_golden_test/captures", "user://gallery_golden_test/goldens"
+	)
+	_check(not bool(different_result.get("passed", false)), "golden diff fails for changed capture")
+	DirAccess.remove_absolute(golden_base + "/captures/Front3m.png")
+	DirAccess.remove_absolute(golden_base + "/goldens/Front3m.png")
+	DirAccess.remove_absolute(golden_base + "/captures")
+	DirAccess.remove_absolute(golden_base + "/goldens")
+	DirAccess.remove_absolute(golden_base)
+	# Issue #4: Till, customer journey, and one-click payment.
+	var till: Till = shop.get_node_or_null("Till") as Till
+	if till != null:
+		_check(till.get_prompt_text() == "", "till prompt initially empty")
+		_check(not till.is_focusable(), "till not focusable before a customer waits")
+		_check(till.get_waiting_customer() == null, "till has no waiting customer initially")
+		_check(till.get_node_or_null("CollisionShape3D") != null, "till has a collision shape")
+		_check(till.get_node_or_null("FocusIndicator") != null, "till has a FocusIndicator")
+		_check(till.get_node_or_null("DingPlayer") != null, "till has a DingPlayer")
+		_check(is_equal_approx((shop as Shop).get_money(), 0.0), "shop money starts at zero")
+		for bay_index: int in keyboard_shelf.get_bay_count():
+			keyboard_shelf.set_stock(bay_index, 0)
+		keyboard_shelf.set_stock(0, 1)
+		var stock_before_spawn: int = keyboard_shelf.get_total_stock()
+		_check(stock_before_spawn == 1, "keyboard shelf stocked with one unit before spawn")
+		var customer: Customer = (shop as Shop).spawn_customer("hero_keyboard")
+		_check(customer != null, "spawn_customer returns a customer")
+		if customer != null:
+			var reached_waiting: bool = false
+			for _attempt: int in range(600):
+				if not is_instance_valid(customer):
+					break
+				if customer.get_state() == Customer.STATE_WAITING:
+					reached_waiting = true
+					break
+				await physics_frame
+			_check(reached_waiting, "customer reaches WAITING at the till")
+			if reached_waiting and is_instance_valid(customer):
+				_check(
+					keyboard_shelf.get_total_stock() == stock_before_spawn - 1,
+					"customer pick drops shelf stock by one",
+				)
+				_check(
+					customer.get_carried_product_id() == "hero_keyboard",
+					"customer carries the picked product",
+				)
+				_check(
+					is_equal_approx(customer.get_total(), catalog.get_cost("hero_keyboard")),
+					"customer total is the catalog cost",
+				)
+				_check(till.get_waiting_customer() == customer, "till waits on the customer")
+				_check(
+					till.get_prompt_text().contains(
+						"Accept payment - $%.2f" % catalog.get_cost("hero_keyboard")
+					),
+					"till prompt shows the total",
+				)
+				var money_before_payment: float = (shop as Shop).get_money()
+				player.global_position = till.get_approach_position()
+				player.rotation = Vector3(0.0, till.get_approach_yaw(), 0.0)
+				player.head.rotation = Vector3.ZERO
+				await physics_frame
+				player.update_focus()
+				_check(player.get_focused_interactable() == till, "aiming at till focuses it")
+				_check(
+					player.hud.get_prompt_text().contains("Accept payment"),
+					"till prompt shows payment action",
+				)
+				_check(player.try_interact(), "try_interact succeeds on focused till")
+				await process_frame
+				await physics_frame
+				_check(
+					is_equal_approx(
+						(shop as Shop).get_money(),
+						money_before_payment + catalog.get_cost("hero_keyboard"),
+					),
+					"one-click payment adds exactly the catalog cost",
+				)
+				_check(till.get_waiting_customer() == null, "till clears waiting after payment")
+				_check(till.get_prompt_text() == "", "till prompt cleared after payment")
+				_check(
+					(
+						not is_instance_valid(customer)
+						or customer.get_state() == Customer.STATE_LEAVING
+					),
+					"customer leaves after payment",
+				)
+				for _attempt: int in range(600):
+					if not is_instance_valid(customer):
+						break
+					await physics_frame
+				_check(not is_instance_valid(customer), "customer is freed after leaving")
+		var money_before_empty: float = (shop as Shop).get_money()
+		player.global_position = till.get_approach_position()
+		player.rotation = Vector3(0.0, till.get_approach_yaw(), 0.0)
+		player.head.rotation = Vector3.ZERO
+		await physics_frame
+		player.update_focus()
+		_check(
+			player.get_focused_interactable() != till,
+			"empty till is not focusable (prompt is empty)",
+		)
+		_check(not player.try_interact(), "try_interact fails with no focused till")
+		till.interact()
+		await process_frame
+		await physics_frame
+		_check(
+			is_equal_approx((shop as Shop).get_money(), money_before_empty),
+			"interacting with no waiting customer adds no money",
+		)
+		var sale_money_before: float = (shop as Shop).get_money()
+		var sale_result: Dictionary = await SaleBot.new().run_sale(
+			shop as Shop, player, keyboard_box
+		)
+		_check(
+			bool(sale_result.get("success", false)),
+			"SaleBot completes a full sale from an emptied shelf",
+		)
+		_check(
+			is_equal_approx(
+				float(sale_result.get("money_after", -1.0)),
+				sale_money_before + catalog.get_cost("hero_keyboard"),
+			),
+			"SaleBot money rises by exactly the catalog cost",
+		)
+		_check(not (sale_result.get("log") as Array).is_empty(), "SaleBot returns a log")
+		_check(
+			keyboard_shelf.get_total_stock() == 0,
+			"SaleBot sale leaves shelf stock at zero after the pick",
+		)
 	_finish()
 
 

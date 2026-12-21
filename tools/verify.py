@@ -7,8 +7,12 @@ Run from the repository root:
 
 Gates, in order: format check, lint, Godot script compile check,
 static analysis (same linter + compile check; no other GDScript
-analyser exists upstream), automated headless tests, dependency pin
-check, then headless import + 30-frame runtime smoke test.
+analyser exists upstream), automated headless tests, Readability
+Gallery deterministic checks + golden diff (scripts/gallery_verify.gd;
+the golden diff skips cleanly with an explicit message when no
+approved goldens or no windowed captures exist - headless rendering
+cannot capture, see docs/gallery.md), dependency pin check, then
+headless import + 30-frame runtime smoke test.
 
 The only files written are the gitignored .godot/ import cache and
 nothing else. Environment overrides:
@@ -107,6 +111,18 @@ def main() -> int:
 
     # 5. Automated tests.
     rc, _ = run([godot, "--headless", "-s", "tests/run_tests.gd"], "headless tests")
+    if rc:
+        return rc
+
+    # 5b. Readability Gallery deterministic checks (+ golden diff when
+    #     approved goldens and windowed captures are both present).
+    #     scripts/gallery_verify.gd exits 0 on a golden-diff skip, so
+    #     a headless build with no goldens/captures stays green without
+    #     ever claiming a golden-diff PASS.
+    rc, _ = run(
+        [godot, "--headless", "-s", "scripts/gallery_verify.gd"],
+        "gallery deterministic checks",
+    )
     if rc:
         return rc
 
