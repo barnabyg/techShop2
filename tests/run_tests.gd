@@ -481,6 +481,62 @@ func _initialize() -> void:
 		),
 		"OnShelf camera is at shelf height",
 	)
+	if on_shelf_camera != null:
+		# Capture aspect comes from the project viewport size (2560x1440,
+		# which capture_gallery.gd forces), not the headless viewport.
+		# At 1.0 m both products fell outside the horizontal FOV
+		# (issue #6, see docs/calibration.md).
+		var capture_aspect: float = (
+			float(ProjectSettings.get_setting("display/window/size/viewport_width"))
+			/ float(ProjectSettings.get_setting("display/window/size/viewport_height"))
+		)
+		var horizontal_half_fov: float = atan(
+			tan(deg_to_rad(on_shelf_camera.fov * 0.5)) * capture_aspect
+		)
+		# Decompose vectors into camera axes so horizontal and vertical
+		# angles are checked separately (a total 3D angle would mix them).
+		var right: Vector3 = on_shelf_camera.global_transform.basis.x.normalized()
+		var up: Vector3 = on_shelf_camera.global_transform.basis.y.normalized()
+		var forward: Vector3 = -on_shelf_camera.global_transform.basis.z.normalized()
+		# Both shelf centres, plus each product's true horizontal extent:
+		# keyboard plate half-width, mouse body half-width (radius 0.5
+		# scaled by MOUSE_BODY_SCALE.x).
+		var keyboard_half_width: float = Shelf.KEYBOARD_PLATE_SIZE.x * 0.5
+		var mouse_half_width: float = Shelf.MOUSE_BODY_SCALE.x * 0.5
+		var extents: Array[float] = [
+			Gallery.KEYBOARD_SHELF_POSITION.x - keyboard_half_width,
+			Gallery.KEYBOARD_SHELF_POSITION.x,
+			Gallery.KEYBOARD_SHELF_POSITION.x + keyboard_half_width,
+			Gallery.MOUSE_SHELF_POSITION.x - mouse_half_width,
+			Gallery.MOUSE_SHELF_POSITION.x,
+			Gallery.MOUSE_SHELF_POSITION.x + mouse_half_width,
+		]
+		var vertical_half_fov: float = deg_to_rad(on_shelf_camera.fov * 0.5)
+		for extent_x: float in extents:
+			var to_product: Vector3 = (
+				Vector3(extent_x, Gallery.SHELF_CENTRE.y, 0.0) - on_shelf_camera.global_position
+			)
+			_check(
+				atan2(absf(right.dot(to_product)), forward.dot(to_product)) < horizontal_half_fov,
+				"OnShelf frames product extent at x=%s" % str(extent_x),
+			)
+			# Vertical bounding box (+-0.07 m covers plate keys and the
+			# mouse wheel top) must also stay inside the vertical half-FOV.
+			for y_offset: float in [-0.07, 0.07]:
+				var to_bounding_box: Vector3 = (
+					Vector3(extent_x, Gallery.SHELF_CENTRE.y + y_offset, 0.0)
+					- on_shelf_camera.global_position
+				)
+				_check(
+					(
+						atan2(absf(up.dot(to_bounding_box)), forward.dot(to_bounding_box))
+						< vertical_half_fov
+					),
+					(
+						"OnShelf vertically frames bounding box at x=%s y_offset=%s"
+						% [str(extent_x), str(y_offset)]
+					),
+				)
 	var gallery_keyboard: Shelf = gallery.get_node_or_null("HeroKeyboardShelf") as Shelf
 	var gallery_mouse: Shelf = gallery.get_node_or_null("HeroMouseShelf") as Shelf
 	_check(gallery_keyboard != null and gallery_mouse != null, "gallery has both hero shelves")

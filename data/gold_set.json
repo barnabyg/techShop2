@@ -19,7 +19,7 @@
       }
     },
     "OnShelf": {
-      "distance_m": 1.0,
+      "distance_m": 1.75,
       "expected_products": ["keyboard", "mouse"],
       "expected_features": {
         "keyboard": ["key_grid", "cable"],

@@ -25,7 +25,7 @@ windowed, because headless rendering cannot produce images (see
   |---|---|---|
   | `Front3m` | shelf centre (0, 0.9, 0) | 3.0 m horizontal in front (+Z), at 1.6 m height |
   | `Angle45` | shelf centre | 3.0 m horizontal, 45 degrees azimuth from front, at 1.6 m height |
-  | `OnShelf` | shelf centre | 1.0 m in front, at 0.9 m shelf height |
+  | `OnShelf` | shelf centre | 1.75 m in front, at 0.9 m shelf height (1.0 m framed only 0.83 m either side at 50° FOV / 2560×1440, inside both shelf centres at ±1.0 m — issue #6) |
   | `Top` | shelf centre | 3.0 m directly above, looking straight down |
   | `Crop1p5m` | keyboard shelf centre (-1.0, 0.9, 0) | 1.5 m horizontal in front, at 1.3 m height |
 

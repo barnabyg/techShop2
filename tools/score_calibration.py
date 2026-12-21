@@ -10,7 +10,8 @@ Usage (from the repository root):
 
 The mapping file (capture id -> view name) is produced at capture time and
 kept sealed until scoring, so guesses are recorded blind. Exits 1 when
-Front3m or overall naming accuracy is below the gold-set threshold.
+Front3m, pooled 3 m, or overall naming accuracy is below the gold-set
+threshold.
 Stdlib only.
 """
 
@@ -49,6 +50,8 @@ def main() -> int:
     false_positives = 0
     total_expected = 0
     total_correct = 0
+    three_m_expected = 0
+    three_m_correct = 0
 
     for capture_id, view_name in sorted(mapping.items()):
         view = gold["views"].get(view_name)
@@ -81,6 +84,9 @@ def main() -> int:
             "correct": correct,
             "accuracy": correct / len(expected) if expected else 1.0,
         }
+        if float(view.get("distance_m", 0.0)) == 3.0:
+            three_m_expected += len(expected)
+            three_m_correct += correct
 
     overall = total_correct / total_expected if total_expected else 1.0
     front = per_view.get("Front3m", {})
@@ -92,6 +98,10 @@ def main() -> int:
             f"accuracy={entry['accuracy']:.2f} predicted={entry['predicted']}"
         )
     print(f"  overall: {total_correct}/{total_expected} accuracy={overall:.2f}")
+    three_m_accuracy = three_m_correct / three_m_expected if three_m_expected else 1.0
+    print(
+        f"  3m pooled: {three_m_correct}/{three_m_expected} accuracy={three_m_accuracy:.2f}"
+    )
     print(f"  false positives: {false_positives}")
     print("  confusion matrix (actual -> predicted):")
     for actual in kinds:
@@ -109,6 +119,9 @@ def main() -> int:
     overall_min = thresholds.get("overall_accuracy_min", 0.8)
     if front and front["accuracy"] < front_min:
         print(f"FAIL: Front3m accuracy {front['accuracy']:.2f} < {front_min}")
+        failed = True
+    if three_m_expected and three_m_accuracy < front_min:
+        print(f"FAIL: pooled 3m accuracy {three_m_accuracy:.2f} < {front_min}")
         failed = True
     if overall < overall_min:
         print(f"FAIL: overall accuracy {overall:.2f} < {overall_min}")
