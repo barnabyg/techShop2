@@ -208,6 +208,46 @@ semantics to do it.
   it spawns one customer deferred only when the user args contain
   `--spawn-customer` (`OS.get_cmdline_user_args()`), for manual
   testing.
+## Seeded continuous arrivals (defined by issue #13)
+
+- `ArrivalSchedule` (`scripts/arrival_schedule.gd`, `RefCounted`,
+  pure): `generate(seed, stocked_product_ids, arrival_count = 10)`
+  returns an `Array[Dictionary]` of `{"delay": float, "product_id":
+  String}` arrivals, each delay (1.0–3.0 s) measured since the
+  previous arrival. The stocked list is sorted before picking, so
+  the same seed and stocked set always produce the identical
+  sequence and a different seed a different one. No scene or stock
+  state is touched.
+- `Shop.start_day(seed = Shop.DEFAULT_SEED)` (12345) generates the
+  schedule from `get_stocked_product_ids()` (shelves with total
+  stock > 0, sorted) and arms firing in `_process()` (at most one
+  arrival per frame). It returns the schedule. `stop_day()`,
+  `is_day_active()`, `set_day_paused(bool)` / `is_day_paused()`,
+  `get_current_seed()`, `get_schedule()`, `get_arrival_index()`, and
+  `get_remaining_arrival_count()` inspect/control the running day;
+  `advance_arrivals(delta)` steps the timer directly and
+  `spawn_next_arrival()` fast-forwards the next arrival (both
+  needed by tests, which must not wait real seconds).
+  `generate_schedule(seed, stocked_product_ids)` is the pure
+  wrapper over `ArrivalSchedule.generate()` and does not disturb
+  the running day.
+- Generation-time stock choice: product picks come only from
+  shelves stocked at `start_day()` time. When an arrival fires, its
+  shelf is re-checked: if it has since emptied, the arrival is
+  skipped (no customer spawned). A customer that still finds the
+  shelf empty at pick time (a stock race) leaves without queueing,
+  as in #4. Every firing goes through the unchanged
+  `Shop.spawn_customer()`, so arrivals use the real journey and
+  the #12 till queue (a new arrival reserves a rear spot behind
+  existing customers).
+- Auto-start: a windowed run starts a day on `Shop._ready()` with
+  `DEFAULT_SEED`, or the `--seed=<int>` user arg
+  (`Shop.parse_seed_argument()`; invalid/absent is -1). Passing
+  `--spawn-customer` suppresses auto-start (manual spawn only).
+  Headless runs do not auto-start unless `--seed=` is given, so
+  headless tests and the verify smoke test stay deterministic;
+  headless code drives `start_day()` explicitly.
+
 - Sale oracle: `SaleBot` (`scripts/sale_bot.gd`, `RefCounted`).
   `run_sale(shop, player, stock_box) -> Dictionary` is async: it
   empties the target shelf, stocks one unit via `OracleBot`

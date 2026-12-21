@@ -118,3 +118,16 @@ the prompt, and the customer walks back to the north exit and
 disappears. Aiming at the till with no customer waiting shows no
 prompt. The automated customer, till and `SaleBot` full-sale checks
 live in `tests/run_tests.gd` (issue #4 section).
+
+### Seeded customer arrivals (issue #13, manual/visual only)
+
+```powershell
+& $env:GODOT_BIN --path . res://scenes/shop.tscn
+```
+
+Expected: with no `--spawn-customer`, customers arrive automatically
+on a seeded schedule (default seed 12345; append `-- --seed=<int>`
+to change it), targeting only stocked shelves and queuing behind
+each other at the till. Re-running with the same seed replays the
+same arrival order. The automated schedule/queue checks live in
+`tests/run_tests.gd` (issue #13 section).
