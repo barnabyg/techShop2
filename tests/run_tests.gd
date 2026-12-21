@@ -568,6 +568,126 @@ func _initialize() -> void:
 	DirAccess.remove_absolute(golden_base + "/captures")
 	DirAccess.remove_absolute(golden_base + "/goldens")
 	DirAccess.remove_absolute(golden_base)
+	# Issue #4: Till, customer journey, and one-click payment.
+	var till: Till = shop.get_node_or_null("Till") as Till
+	if till != null:
+		_check(till.get_prompt_text() == "", "till prompt initially empty")
+		_check(not till.is_focusable(), "till not focusable before a customer waits")
+		_check(till.get_waiting_customer() == null, "till has no waiting customer initially")
+		_check(till.get_node_or_null("CollisionShape3D") != null, "till has a collision shape")
+		_check(till.get_node_or_null("FocusIndicator") != null, "till has a FocusIndicator")
+		_check(till.get_node_or_null("DingPlayer") != null, "till has a DingPlayer")
+		_check(is_equal_approx((shop as Shop).get_money(), 0.0), "shop money starts at zero")
+		for bay_index: int in keyboard_shelf.get_bay_count():
+			keyboard_shelf.set_stock(bay_index, 0)
+		keyboard_shelf.set_stock(0, 1)
+		var stock_before_spawn: int = keyboard_shelf.get_total_stock()
+		_check(stock_before_spawn == 1, "keyboard shelf stocked with one unit before spawn")
+		var customer: Customer = (shop as Shop).spawn_customer("hero_keyboard")
+		_check(customer != null, "spawn_customer returns a customer")
+		if customer != null:
+			var reached_waiting: bool = false
+			for _attempt: int in range(600):
+				if not is_instance_valid(customer):
+					break
+				if customer.get_state() == Customer.STATE_WAITING:
+					reached_waiting = true
+					break
+				await physics_frame
+			_check(reached_waiting, "customer reaches WAITING at the till")
+			if reached_waiting and is_instance_valid(customer):
+				_check(
+					keyboard_shelf.get_total_stock() == stock_before_spawn - 1,
+					"customer pick drops shelf stock by one",
+				)
+				_check(
+					customer.get_carried_product_id() == "hero_keyboard",
+					"customer carries the picked product",
+				)
+				_check(
+					is_equal_approx(customer.get_total(), catalog.get_cost("hero_keyboard")),
+					"customer total is the catalog cost",
+				)
+				_check(till.get_waiting_customer() == customer, "till waits on the customer")
+				_check(
+					till.get_prompt_text().contains(
+						"Accept payment - $%.2f" % catalog.get_cost("hero_keyboard")
+					),
+					"till prompt shows the total",
+				)
+				var money_before_payment: float = (shop as Shop).get_money()
+				player.global_position = till.get_approach_position()
+				player.rotation = Vector3(0.0, till.get_approach_yaw(), 0.0)
+				player.head.rotation = Vector3.ZERO
+				await physics_frame
+				player.update_focus()
+				_check(player.get_focused_interactable() == till, "aiming at till focuses it")
+				_check(
+					player.hud.get_prompt_text().contains("Accept payment"),
+					"till prompt shows payment action",
+				)
+				_check(player.try_interact(), "try_interact succeeds on focused till")
+				await process_frame
+				await physics_frame
+				_check(
+					is_equal_approx(
+						(shop as Shop).get_money(),
+						money_before_payment + catalog.get_cost("hero_keyboard"),
+					),
+					"one-click payment adds exactly the catalog cost",
+				)
+				_check(till.get_waiting_customer() == null, "till clears waiting after payment")
+				_check(till.get_prompt_text() == "", "till prompt cleared after payment")
+				_check(
+					(
+						not is_instance_valid(customer)
+						or customer.get_state() == Customer.STATE_LEAVING
+					),
+					"customer leaves after payment",
+				)
+				for _attempt: int in range(600):
+					if not is_instance_valid(customer):
+						break
+					await physics_frame
+				_check(not is_instance_valid(customer), "customer is freed after leaving")
+		var money_before_empty: float = (shop as Shop).get_money()
+		player.global_position = till.get_approach_position()
+		player.rotation = Vector3(0.0, till.get_approach_yaw(), 0.0)
+		player.head.rotation = Vector3.ZERO
+		await physics_frame
+		player.update_focus()
+		_check(
+			player.get_focused_interactable() != till,
+			"empty till is not focusable (prompt is empty)",
+		)
+		_check(not player.try_interact(), "try_interact fails with no focused till")
+		till.interact()
+		await process_frame
+		await physics_frame
+		_check(
+			is_equal_approx((shop as Shop).get_money(), money_before_empty),
+			"interacting with no waiting customer adds no money",
+		)
+		var sale_money_before: float = (shop as Shop).get_money()
+		var sale_result: Dictionary = await SaleBot.new().run_sale(
+			shop as Shop, player, keyboard_box
+		)
+		_check(
+			bool(sale_result.get("success", false)),
+			"SaleBot completes a full sale from an emptied shelf",
+		)
+		_check(
+			is_equal_approx(
+				float(sale_result.get("money_after", -1.0)),
+				sale_money_before + catalog.get_cost("hero_keyboard"),
+			),
+			"SaleBot money rises by exactly the catalog cost",
+		)
+		_check(not (sale_result.get("log") as Array).is_empty(), "SaleBot returns a log")
+		_check(
+			keyboard_shelf.get_total_stock() == 0,
+			"SaleBot sale leaves shelf stock at zero after the pick",
+		)
 	_finish()
 
 
