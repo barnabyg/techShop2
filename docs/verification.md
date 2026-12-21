@@ -47,3 +47,16 @@ Expected: pointer locks, crosshair centred, warm ceiling lights and
 cool window light, WASD walks (walls block), aiming at the window
 shows `[E] Window - cool daylight`, E does not crash, Esc releases
 the pointer and a click re-locks it.
+
+### Hero shelf identifiability (issue #2, manual/visual only)
+
+Headless tests check geometry proxies (key-grid count, cable
+segments, rounded SphereMesh body, scroll-wheel placement, catalog
+tier/signature) but cannot prove a product reads at 3 m. Use the
+same command above, then stand ~3 m from each wall shelf (west =
+keyboard, east = mouse), look straight at it, and confirm without
+reading the prompt: the keyboard reads as a flat plate covered in a
+key grid with a cable trailing from the back; the mouse reads as a
+small rounded body with a dark scroll wheel on top. Aiming at a
+shelf shows `[E] <product name> - $<cost> (<tier> tier)`; E does not
+crash and does not change the displayed stock.
