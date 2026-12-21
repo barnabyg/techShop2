@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "description": "Art-lead gold set for agent-vision calibration (#6). Expected hero products and signature features per Readability Gallery view, derived from the gallery scene geometry (scripts/gallery.gd) and data/gallery_profiles.json, not from the captured PNGs.",
+  "views": {
+    "Front3m": {
+      "distance_m": 3.0,
+      "expected_products": ["keyboard", "mouse"],
+      "expected_features": {
+        "keyboard": ["key_grid", "cable"],
+        "mouse": ["rounded_body", "scroll_wheel"]
+      }
+    },
+    "Angle45": {
+      "distance_m": 3.0,
+      "expected_products": ["keyboard", "mouse"],
+      "expected_features": {
+        "keyboard": ["key_grid", "cable"],
+        "mouse": ["rounded_body", "scroll_wheel"]
+      }
+    },
+    "OnShelf": {
+      "distance_m": 1.0,
+      "expected_products": ["keyboard", "mouse"],
+      "expected_features": {
+        "keyboard": ["key_grid", "cable"],
+        "mouse": ["rounded_body", "scroll_wheel"]
+      }
+    },
+    "Top": {
+      "distance_m": 3.0,
+      "expected_products": ["keyboard", "mouse"],
+      "expected_features": {
+        "keyboard": ["key_grid", "cable"],
+        "mouse": ["rounded_body", "scroll_wheel"]
+      }
+    },
+    "Crop1p5m": {
+      "distance_m": 1.5,
+      "expected_products": ["keyboard"],
+      "expected_features": {
+        "keyboard": ["key_grid", "cable"]
+      }
+    }
+  },
+  "thresholds": {
+    "front_3m_accuracy_min": 0.8,
+    "overall_accuracy_min": 0.8
+  }
+}
