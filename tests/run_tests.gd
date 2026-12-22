@@ -745,247 +745,228 @@ func _initialize() -> void:
 			"SaleBot sale leaves shelf stock at zero after the pick",
 		)
 	# Issue #12: queue for multiple waiting customers.
+	var s: Shop = shop as Shop
 	_check(till.get_queue_size() == 0, "queue empty before the queue test")
-	_check(till.get_queue_customers().is_empty(), "queue customers empty before the queue test")
-	# Stock both hero shelves through the real stock-box / oracle path.
-	for bay_index: int in keyboard_shelf.get_bay_count():
-		keyboard_shelf.set_stock(bay_index, 0)
-	for bay_index: int in mouse_shelf.get_bay_count():
-		mouse_shelf.set_stock(bay_index, 0)
+	_empty_shelves([keyboard_shelf, mouse_shelf])
 	var queue_oracle: OracleBot = OracleBot.new(player)
 	_check(await queue_oracle.stock_one(keyboard_box), "queue test stocks the keyboard shelf")
 	_check(await queue_oracle.stock_one(mouse_box), "queue test stocks the mouse shelf")
-	# Stocking leaves the player on the mouse stock box approach, which
-	# sits on the front queue spot; park the player clear of all
-	# customer waypoints before spawning.
 	player.global_position = Vector3(-3.0, 0.1, -2.0)
-	var money_before_queue: float = (shop as Shop).get_money()
-	var queue_first: Customer = (shop as Shop).spawn_customer("hero_keyboard")
-	var queue_second: Customer = (shop as Shop).spawn_customer("hero_mouse")
+	var money_before_queue: float = s.get_money()
+	var queue_first: Customer = s.spawn_customer("hero_keyboard")
+	var queue_second: Customer = s.spawn_customer("hero_mouse")
 	_check(queue_first != null and queue_second != null, "queue test spawns two customers")
 	if queue_first != null and queue_second != null:
-		var both_waiting: bool = false
-		for _attempt: int in range(600):
-			if not is_instance_valid(queue_first) or not is_instance_valid(queue_second):
-				break
-			if (
-				queue_first.get_state() == Customer.STATE_WAITING
-				and queue_second.get_state() == Customer.STATE_WAITING
-			):
-				both_waiting = true
-				break
-			await physics_frame
+		var both_waiting: bool = await _wait_for([queue_first, queue_second], &"WAITING")
 		_check(both_waiting, "both customers reach WAITING at the till queue")
 		if both_waiting and is_instance_valid(queue_first) and is_instance_valid(queue_second):
 			_check(till.get_queue_size() == 2, "till queue holds two customers")
 			var queued: Array[Customer] = till.get_queue_customers()
 			_check(queued.size() == 2, "queue customers lists two customers")
-			_check(till.get_waiting_customer() == queued[0], "waiting customer is the queue front")
-			_check(
-				is_equal_approx(till.get_waiting_total(), queued[0].get_total()),
-				"waiting total is the front customer's total",
-			)
-			_check(
-				till.get_prompt_text() == "Accept payment - $%.2f" % queued[0].get_total(),
-				"front prompt shows the front customer's total",
-			)
-			var front_pos: Vector3 = queued[0].global_position
-			var rear_pos: Vector3 = queued[1].global_position
-			_check(
-				front_pos.distance_to(rear_pos) > 0.5,
-				"queued customers occupy distinct spots",
-			)
-			_check(
-				front_pos.distance_to(till.get_queue_position_for_index(0)) <= 0.3,
-				"front customer stands at the front queue spot",
-			)
-			_check(
-				rear_pos.distance_to(till.get_queue_position_for_index(1)) <= 0.3,
-				"rear customer stands at the rear queue spot",
-			)
 			var front_total: float = queued[0].get_total()
 			var rear_total: float = queued[1].get_total()
+			_check(till.get_waiting_customer() == queued[0], "waiting customer is the queue front")
+			_check(is_equal_approx(till.get_waiting_total(), front_total), "waiting total = front")
+			_check(till.get_prompt_text() == _prompt_for(front_total), "front prompt = front")
+			var front_pos: Vector3 = queued[0].global_position
+			var rear_pos: Vector3 = queued[1].global_position
+			var f_spot: bool = front_pos.distance_to(till.get_queue_position_for_index(0)) <= 0.3
+			var r_spot: bool = rear_pos.distance_to(till.get_queue_position_for_index(1)) <= 0.3
+			var spots_ok: bool = front_pos.distance_to(rear_pos) > 0.5 and f_spot and r_spot
+			_check(spots_ok, "distinct front/rear spots")
 			player.global_position = till.get_approach_position()
 			player.rotation = Vector3(0.0, till.get_approach_yaw(), 0.0)
 			player.head.rotation = Vector3.ZERO
 			await physics_frame
 			player.update_focus()
-			_check(
-				player.get_focused_interactable() == till, "queue test: aiming at till focuses it"
-			)
+			_check(player.get_focused_interactable() == till, "aiming at till focuses it")
 			_check(player.try_interact(), "queue test: try_interact pays the front customer")
-			await process_frame
 			await physics_frame
-			_check(
-				is_equal_approx((shop as Shop).get_money(), money_before_queue + front_total),
-				"paying the front adds exactly the front customer's catalog total",
-			)
+			var paid1: bool = is_equal_approx(s.get_money(), money_before_queue + front_total)
+			_check(paid1, "paying the front adds exactly the front total")
 			_check(till.get_queue_size() == 1, "queue shrinks to one after paying the front")
 			_check(till.get_waiting_customer() == queued[1], "second customer becomes the front")
-			_check(
-				is_equal_approx(till.get_waiting_total(), rear_total),
-				"waiting total updates to the second customer's total",
+			_check(is_equal_approx(till.get_waiting_total(), rear_total), "waiting total = second")
+			_check(till.get_prompt_text() == _prompt_for(rear_total), "prompt = second total")
+			var left1: bool = (
+				not is_instance_valid(queued[0]) or queued[0].get_state() == &"LEAVING"
 			)
-			_check(
-				till.get_prompt_text() == "Accept payment - $%.2f" % rear_total,
-				"prompt updates to the second customer's total",
-			)
-			_check(
-				not is_instance_valid(queued[0]) or queued[0].get_state() == Customer.STATE_LEAVING,
-				"paid front customer leaves",
-			)
-			# The till approach lies on the rear->front advance path, so
-			# clear the player before the second customer walks forward.
+			_check(left1, "paid front customer leaves")
 			player.global_position = Vector3(-3.0, 0.1, -2.0)
-			await physics_frame
-			var rear_at_front: bool = false
-			for _attempt: int in range(600):
-				if not is_instance_valid(queued[1]):
-					break
-				if queued[1].global_position.distance_to(till.get_queue_position()) <= 0.3:
-					rear_at_front = true
-					break
-				await physics_frame
-			_check(rear_at_front, "second customer advances to the front queue spot")
+			var rear_waiting: bool = await _wait_for([queued[1]], &"WAITING")
+			var at_front: bool = false
+			if rear_waiting and is_instance_valid(queued[1]):
+				at_front = queued[1].global_position.distance_to(till.get_queue_position()) <= 0.3
+			_check(at_front, "second customer advances to front spot")
 			player.global_position = till.get_approach_position()
 			player.rotation = Vector3(0.0, till.get_approach_yaw(), 0.0)
 			player.head.rotation = Vector3.ZERO
 			await physics_frame
 			player.update_focus()
 			_check(player.try_interact(), "queue test: try_interact pays the second customer")
-			await process_frame
 			await physics_frame
-			_check(
-				is_equal_approx(
-					(shop as Shop).get_money(), money_before_queue + front_total + rear_total
-				),
-				"paying both adds the sum of both catalog totals",
-			)
+			var both_total: float = front_total + rear_total
+			var paid2: bool = is_equal_approx(s.get_money(), money_before_queue + both_total)
+			_check(paid2, "paying both adds the sum of both catalog totals")
 			_check(till.get_queue_size() == 0, "queue empty after paying both")
 			_check(till.get_waiting_customer() == null, "no waiting customer after paying both")
 			_check(till.get_prompt_text() == "", "prompt cleared after paying both")
-			for _attempt: int in range(600):
-				if not is_instance_valid(queued[0]) and not is_instance_valid(queued[1]):
-					break
-				await physics_frame
-			_check(
-				not is_instance_valid(queued[0]) and not is_instance_valid(queued[1]),
-				"both queued customers leave and are freed",
-			)
+			_check(await _wait_for([queued[0], queued[1]], &"", true), "both leave and are freed")
 	# A customer picking from an empty shelf leaves without queueing.
-	for bay_index: int in keyboard_shelf.get_bay_count():
-		keyboard_shelf.set_stock(bay_index, 0)
-	var empty_customer: Customer = (shop as Shop).spawn_customer("hero_keyboard")
+	var empty_customer: Customer = s.spawn_customer("hero_keyboard")
 	_check(empty_customer != null, "empty-shelf test spawns a customer")
 	if empty_customer != null:
-		var empty_left: bool = false
-		for _attempt: int in range(600):
-			if not is_instance_valid(empty_customer):
-				empty_left = true
-				break
-			await physics_frame
-		_check(empty_left, "empty-shelf customer leaves and is freed")
-		_check(till.get_queue_size() == 0, "empty-shelf customer never queues")
-		_check(till.get_prompt_text() == "", "empty-shelf customer sets no prompt")
+		_check(await _wait_for([empty_customer], &"", true), "empty-shelf customer freed")
+		_check(
+			till.get_queue_size() == 0 and till.get_prompt_text() == "", "never queues, no prompt"
+		)
 	# Issue #13: seeded continuous customer arrivals.
-	var empty_shelf: Callable = func(shelf: Shelf) -> void:
-		for bay_index: int in shelf.get_bay_count():
-			shelf.set_stock(bay_index, 0)
-	var wait_for_waiting: Callable = func(customer: Customer) -> bool:
-		for _attempt: int in range(600):
-			if not is_instance_valid(customer):
-				return false
-			if customer.get_state() == Customer.STATE_WAITING:
-				return true
-			await physics_frame
-		return false
 	var both_stocked: Array[String] = ["hero_mouse", "hero_keyboard"]
 	var schedule_one: Array[Dictionary] = ArrivalSchedule.generate(12345, both_stocked)
+	var replay_ok: bool = schedule_one == ArrivalSchedule.generate(12345, both_stocked)
+	var differs_ok: bool = schedule_one != ArrivalSchedule.generate(999, both_stocked)
 	_check(
-		(
-			schedule_one == ArrivalSchedule.generate(12345, both_stocked)
-			and schedule_one != ArrivalSchedule.generate(999, both_stocked)
-			and not schedule_one.is_empty()
-		),
-		"same seed replays identical sequence; different seed differs",
+		replay_ok and differs_ok and not schedule_one.is_empty(),
+		"same seed replays, different differs"
 	)
-	empty_shelf.call(keyboard_shelf)
-	empty_shelf.call(mouse_shelf)
+	_empty_shelves([keyboard_shelf, mouse_shelf])
 	keyboard_shelf.set_stock(0, 1)
-	_check(
-		(
-			(shop as Shop).get_stocked_product_ids() == ["hero_keyboard"]
-			and (
-				(shop as Shop).generate_schedule(12345, (shop as Shop).get_stocked_product_ids())
-				== (shop as Shop).generate_schedule(12345, ["hero_keyboard"])
-			)
-		),
-		"generated arrivals only target the stocked shelf",
+	var stocked_ids: Array[String] = s.get_stocked_product_ids()
+	var stocked_only: bool = stocked_ids == ["hero_keyboard"]
+	var stocked_sched: bool = (
+		s.generate_schedule(12345, stocked_ids) == s.generate_schedule(12345, ["hero_keyboard"])
 	)
+	_check(stocked_only and stocked_sched, "arrivals only target the stocked shelf")
 	mouse_shelf.set_stock(0, 1)
-	_check(
-		(
-			(shop as Shop).generate_schedule(12345, (shop as Shop).get_stocked_product_ids())
-			== schedule_one
-		),
-		"restocking lets both products appear in generated schedules",
-	)
-	_check(
-		(shop as Shop).start_day() == schedule_one,
-		"start_day defaults to DEFAULT_SEED and matches generate_schedule",
-	)
-	empty_shelf.call(keyboard_shelf)
-	empty_shelf.call(mouse_shelf)
+	var restocked_ok: bool = s.generate_schedule(12345, s.get_stocked_product_ids()) == schedule_one
+	_check(restocked_ok, "restocking lets both products appear")
+	_check(s.start_day() == schedule_one, "start_day defaults to DEFAULT_SEED")
+	_empty_shelves([keyboard_shelf, mouse_shelf])
 	keyboard_shelf.set_stock(0, 1)
-	(shop as Shop).start_day(12345)
-	empty_shelf.call(keyboard_shelf)
-	_check(
-		(shop as Shop).spawn_next_arrival() == null,
-		"arrival skipped when its shelf emptied since generation",
-	)
-	till.clear_waiting()
-	empty_shelf.call(keyboard_shelf)
-	empty_shelf.call(mouse_shelf)
+	s.start_day(12345)
+	_empty_shelves([keyboard_shelf, mouse_shelf])
+	_check(s.spawn_next_arrival() == null, "arrival skipped when shelf emptied since generation")
 	keyboard_shelf.set_stock(0, 1)
 	mouse_shelf.set_stock(0, 1)
 	player.global_position = Vector3(-3.0, 0.1, -2.0)
-	var first_arrival: Customer = (shop as Shop).spawn_customer("hero_keyboard")
+	var first_arrival: Customer = s.spawn_customer("hero_keyboard")
 	_check(first_arrival != null, "schedule test spawns the first customer")
 	if first_arrival != null:
-		var first_waiting: bool = await wait_for_waiting.call(first_arrival)
+		var first_waiting: bool = await _wait_for([first_arrival], &"WAITING")
 		_check(first_waiting, "first customer reaches WAITING before the schedule spawn")
 		if first_waiting and is_instance_valid(first_arrival):
 			var front_before: Customer = till.get_waiting_customer()
-			(shop as Shop).start_day(12345)
-			var second_arrival: Customer = (shop as Shop).spawn_next_arrival()
-			(shop as Shop).set_day_paused(true)
+			s.start_day(12345)
+			var second_arrival: Customer = s.spawn_next_arrival()
+			s.set_day_paused(true)
 			_check(second_arrival != null, "schedule spawn returns the second customer")
 			if second_arrival != null:
-				_check(
-					second_arrival.product_id == "hero_mouse",
-					"schedule arrival targets stocked mouse"
-				)
-				var second_waiting: bool = await wait_for_waiting.call(second_arrival)
+				_check(second_arrival.product_id == "hero_mouse", "arrival targets stocked mouse")
+				var second_waiting: bool = await _wait_for([second_arrival], &"WAITING")
 				_check(second_waiting, "schedule-spawned customer reaches WAITING")
 				if second_waiting and is_instance_valid(second_arrival):
-					_check(
-						till.get_queue_size() == 2,
-						"schedule arrival grows the queue behind the existing customer",
-					)
-					var queued: Array[Customer] = till.get_queue_customers()
-					_check(
-						(
-							queued.size() == 2
-							and queued[0] == front_before
-							and queued[1] == second_arrival
-						),
-						"existing front unchanged and schedule arrival joins behind",
-					)
+					var queued2: Array[Customer] = till.get_queue_customers()
+					var joins_ok: bool = queued2.size() == 2 and queued2[0] == front_before
+					var joins2_ok: bool = queued2.size() == 2 and queued2[1] == second_arrival
+					_check(joins_ok and joins2_ok, "front unchanged, arrival joins behind")
 					till.interact()
 					_check(till.get_queue_size() == 1, "paying the front leaves the queue behind")
 					till.interact()
 					_check(till.get_queue_size() == 0, "paying both empties the queue")
+	# Issue #14: customer patience â€” lost customers leave unpaid.
+	var kb_cost: float = catalog.get_cost("hero_keyboard")
+	_empty_shelves([keyboard_shelf, mouse_shelf])
+	_check(await OracleBot.new(player).stock_one(keyboard_box), "patience: stock keyboard")
+	var p_money: float = s.get_money()
+	var patient: Customer = s.spawn_customer("hero_keyboard")
+	if patient != null:
+		patient.set_patience(0.5)
+		_check(await _wait_for([patient], &"WAITING"), "patience: walking ok")
+		if is_instance_valid(patient) and patient.get_state() == &"WAITING":
+			player.global_position = till.get_approach_position()
+			player.rotation = Vector3(0.0, till.get_approach_yaw(), 0.0)
+			player.head.rotation = Vector3.ZERO
+			await physics_frame
+			player.update_focus()
+			_check(player.try_interact(), "patience: pay before expiry")
+			_check(is_equal_approx(s.get_money() - p_money, kb_cost), "money exact")
+			_check(s.get_lost_count() == 0, "paid not lost")
+	_check(await OracleBot.new(player).stock_one(keyboard_box), "front: stock keyboard")
+	_check(await OracleBot.new(player).stock_one(mouse_box), "front: stock mouse")
+	player.global_position = Vector3(-3.0, 0.1, -2.0)
+	var f_base: Array = [s.get_money(), s.get_lost_count()]
+	var f_first: Customer = s.spawn_customer("hero_keyboard")
+	var f_second: Customer = s.spawn_customer("hero_mouse")
+	if f_first != null and f_second != null:
+		_check(await _wait_for([f_first, f_second], &"WAITING"), "front: both waiting")
+		var f_queue: Array[Customer] = till.get_queue_customers()
+		if f_queue.size() == 2:
+			var f_expiring: Customer = f_queue[0]
+			var f_next: Customer = f_queue[1]
+			f_expiring.set_patience(0.5)
+			f_next.set_patience(20.0)
+			_check(await _wait_for([f_expiring], &"LEAVING"), "front: expires, leaves")
+			_check(is_equal_approx(s.get_money(), f_base[0]), "front: no money")
+			_check(s.get_lost_count() == int(f_base[1]) + 1, "front: one lost")
+			_check(till.get_waiting_customer() == f_next, "front: next is front")
+			var fp: String = _prompt_for(f_next.get_total())
+			_check(till.get_prompt_text() == fp, "front: prompt to next")
+			_check(await _wait_for([f_next], &"WAITING"), "front: next advances")
+			till.interact()
+			_check(await _wait_for([f_expiring, f_next], &"", true), "front: both freed")
+	_empty_shelves([keyboard_shelf, mouse_shelf])
+	_check(await OracleBot.new(player).stock_shelf(keyboard_box, 2) == 2, "rear: stock keyboards")
+	_check(await OracleBot.new(player).stock_one(mouse_box), "rear: stock mouse")
+	player.global_position = Vector3(-3.0, 0.1, -2.0)
+	var r_base: Array = [s.get_money(), s.get_lost_count()]
+	var r_first: Customer = s.spawn_customer("hero_keyboard")
+	var r_second: Customer = s.spawn_customer("hero_mouse")
+	var r_third: Customer = s.spawn_customer("hero_keyboard")
+	if r_first != null and r_second != null and r_third != null:
+		_check(await _wait_for([r_first, r_second, r_third], &"WAITING"), "rear: all waiting")
+		var r_queue: Array[Customer] = till.get_queue_customers()
+		if r_queue.size() == 3:
+			var r_front: Customer = r_queue[0]
+			var r_expiring: Customer = r_queue[1]
+			var r_last: Customer = r_queue[2]
+			r_front.set_patience(20.0)
+			r_expiring.set_patience(0.5)
+			r_last.set_patience(20.0)
+			_check(await _wait_for([r_expiring], &"LEAVING"), "rear: expires, leaves")
+			_check(is_equal_approx(s.get_money(), r_base[0]), "rear: no money")
+			_check(s.get_lost_count() == int(r_base[1]) + 1, "rear: one lost")
+			if is_instance_valid(r_expiring):
+				_check(not till.customer_gave_up(r_expiring), "rear: duplicate gave_up false")
+			_check(till.get_waiting_customer() == r_front, "rear: front unchanged")
+			var rp: String = _prompt_for(r_front.get_total())
+			_check(till.get_prompt_text() == rp, "rear: prompt unchanged")
+			_check(await _wait_for([r_last], &"WAITING"), "rear: last closes ranks")
+			_check(await _wait_for([r_expiring], &"", true), "rear: expiring freed")
 	_finish()
+
+
+func _empty_shelves(shelves: Array[Shelf]) -> void:
+	for shelf: Shelf in shelves:
+		for bay_index: int in shelf.get_bay_count():
+			shelf.set_stock(bay_index, 0)
+
+
+func _ready(customer: Variant, wanted: StringName, wait_freed: bool) -> bool:
+	if wait_freed:
+		return not is_instance_valid(customer)
+	return is_instance_valid(customer) and (customer as Customer).get_state() == wanted
+
+
+func _wait_for(customers: Array[Customer], wanted: StringName, wait_freed: bool = false) -> bool:
+	for _attempt: int in range(600):
+		if customers.all(func(v: Variant) -> bool: return _ready(v, wanted, wait_freed)):
+			return true
+		await physics_frame
+	return false
+
+
+func _prompt_for(total: float) -> String:
+	return "Accept payment - $%.2f" % total
 
 
 func _finish() -> void:

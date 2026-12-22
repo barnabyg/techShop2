@@ -17,6 +17,13 @@ extends Interactable
 ## pays the front only. Spots are 0.8 m north of the till, then
 ## 0.8 m further north per rear spot.
 ##
+## Patience (issue #14): a WAITING customer that runs out of
+## patience calls customer_gave_up() (via Customer._give_up) and
+## leaves unpaid - no ding, no money. customer_gave_up() removes
+## the entry, records a lost customer on the Shop, advances the
+## next arrived customer to the front when the front gave up, and
+## closes the ranks when a rear customer gave up.
+##
 ## Shop wiring: `shop` is resolved in _ready() from the parent when
 ## the parent is the Shop root (the scenes/shop.tscn layout), and
 ## re-resolved lazily in interact() if it is still unset, so the
@@ -84,6 +91,41 @@ func set_waiting_customer(customer: Customer, total: float) -> void:
 func clear_waiting() -> void:
 	_queue.clear()
 	prompt_text = ""
+
+
+## Removes `customer` from the queue because it gave up waiting
+## (issue #14). Returns true only when the customer was queued and
+## removed; a duplicate call for an already-removed or paid customer
+## returns false and counts nothing, so a customer is never
+## double-counted. No ding is played and no money is added here:
+## the caller (Customer._give_up) starts the normal leaving walk.
+## When the front customer gave up, the next arrived customer is
+## advanced physically to the front spot and the prompt refreshes
+## to its total; when a rear customer gave up, the front customer
+## and prompt stay unchanged and the remaining customers behind the
+## removed spot close ranks to their new spots.
+func customer_gave_up(customer: Customer) -> bool:
+	_resolve_shop()
+	_prune_invalid()
+	var index: int = _queue_index_of(customer)
+	if index < 0:
+		return false
+	var was_front: bool = index == 0
+	_queue.remove_at(index)
+	if shop != null:
+		shop.record_lost_customer()
+	if was_front:
+		_advance_new_front()
+	else:
+		_close_ranks(index)
+		_refresh_prompt()
+	return true
+
+
+## Alias for customer_gave_up() - the same removal, counting and
+## queue-advance behaviour.
+func remove_from_queue(customer: Customer) -> bool:
+	return customer_gave_up(customer)
 
 
 ## The front customer, or null when the queue is empty or the front
@@ -191,6 +233,16 @@ func _advance_new_front() -> void:
 		if customer is Customer and is_instance_valid(customer):
 			(customer as Customer).advance_to_front()
 	_refresh_prompt()
+
+
+## Moves every customer from `removed_index` onward (they shifted
+## down one spot when the entry ahead of them was removed) to the
+## queue spot now matching their new index.
+func _close_ranks(removed_index: int) -> void:
+	for index: int in range(removed_index, _queue.size()):
+		var customer: Variant = _queue[index].get("customer")
+		if customer is Customer and is_instance_valid(customer):
+			(customer as Customer).set_queue_spot(index, get_queue_position_for_index(index))
 
 
 func _refresh_prompt() -> void:

@@ -28,6 +28,10 @@ const CUSTOMER_SPAWN_POSITION: Vector3 = Vector3(0.0, 0.1, -2.4)
 const DEFAULT_SEED: int = 12345
 
 var money: float = 0.0
+## Customers who gave up waiting at the till and left unpaid
+## (issue #14). Incremented only via record_lost_customer(), called
+## by Till.customer_gave_up(); read via get_lost_count().
+var lost_customers: int = 0
 
 var _arrivals: Array[Dictionary] = []
 var _arrival_index: int = 0
@@ -162,6 +166,20 @@ func spawn_next_arrival() -> Customer:
 	if not _day_active or _arrival_index >= _arrivals.size():
 		return null
 	return _fire_next_arrival()
+
+
+## Number of customers who gave up waiting and left unpaid
+## (issue #14). The HUD (#15) reads this; it is not updated by
+## payment, pick failure, or leaving for any other reason.
+func get_lost_count() -> int:
+	return lost_customers
+
+
+## Records one lost customer. Called by Till.customer_gave_up()
+## only when a queued customer is actually removed, so a duplicate
+## call for the same customer cannot double-count.
+func record_lost_customer() -> void:
+	lost_customers += 1
 
 
 ## Instantiates a customer for `product_id`, aiming it at the shelf
