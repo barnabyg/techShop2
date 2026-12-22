@@ -53,6 +53,17 @@ IF NOT DEFINED GODOT_EXE (
 
 :launch
 ECHO Starting TechShop2 with: "%GODOT_EXE%"
+REM Import first so the .godot/ global-class cache is created/refreshed.
+REM Without this, a fresh checkout (or a cache predating a new
+REM class_name) fails to parse scripts that use global class names,
+REM e.g. Shop referencing ArrivalSchedule.
+"%GODOT_EXE%" --headless --import --path "%ROOT%"
+IF ERRORLEVEL 1 (
+    ECHO.
+    ECHO Godot import failed.
+    PAUSE
+    EXIT /B %ERRORLEVEL%
+)
 "%GODOT_EXE%" --path "%ROOT%" res://scenes/shop.tscn %*
 IF ERRORLEVEL 1 (
     ECHO.

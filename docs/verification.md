@@ -49,10 +49,14 @@ There are no suppressions or warning baselines.
 
 Double-click `run.bat` at the repository root (or run `run.bat` from a
 terminal). It resolves Godot from `GODOT_BIN`, then `PATH`, then common
-install/download locations, and forwards any extra arguments (e.g.
-`run.bat -- --spawn-customer`). The equivalent explicit command is:
+install/download locations, runs a headless `--import` first so the
+`.godot/` global-class cache is created/refreshed, and forwards any
+extra arguments (e.g. `run.bat -- --spawn-customer`). The equivalent
+explicit command is (run the import first, or scripts using global
+class names such as `Shop` -> `ArrivalSchedule` fail to parse):
 
 ```powershell
+& $env:GODOT_BIN --headless --import --path .
 & $env:GODOT_BIN --path . res://scenes/shop.tscn
 ```
 
@@ -123,6 +127,7 @@ live in `tests/run_tests.gd` (issue #4 section).
 ### Seeded customer arrivals (issue #13, manual/visual only)
 
 ```powershell
+& $env:GODOT_BIN --headless --import --path .
 & $env:GODOT_BIN --path . res://scenes/shop.tscn
 ```
 
@@ -138,6 +143,7 @@ same arrival order. The automated schedule/queue checks live in
 Use the same command above (a playable day):
 
 ```powershell
+& $env:GODOT_BIN --headless --import --path .
 & $env:GODOT_BIN --path . res://scenes/shop.tscn
 ```
 
