@@ -7,7 +7,8 @@ Run from the repository root:
 
 Gates, in order: format check, lint, Godot script compile check,
 static analysis (same linter + compile check; no other GDScript
-analyser exists upstream), automated headless tests, Readability
+analyser exists upstream), automated headless tests, the Phase 1
+gate multi-customer sale proof (scripts/phase1_gate.gd), Readability
 Gallery deterministic checks + golden diff (scripts/gallery_verify.gd;
 the golden diff skips cleanly with an explicit message when no
 approved goldens or no windowed captures exist - headless rendering
@@ -111,6 +112,15 @@ def main() -> int:
 
     # 5. Automated tests.
     rc, _ = run([godot, "--headless", "-s", "tests/run_tests.gd"], "headless tests")
+    if rc:
+        return rc
+
+    # 5a. Phase 1 gate (issue #16): multi-customer automated sale proof
+    #     through the real interact path, including a queued second
+    #     customer and a lost outcome.
+    rc, _ = run(
+        [godot, "--headless", "-s", "scripts/phase1_gate.gd"], "phase 1 gate"
+    )
     if rc:
         return rc
 

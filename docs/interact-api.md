@@ -340,3 +340,17 @@ semantics to do it.
   Headless tests drive a day deterministically with
   `start_day()` + `spawn_next_arrival()` (works while paused via
   `set_day_paused(true)`) and call `restart_day()` directly.
+
+## Phase 1 gate (issue #16)
+
+- `scripts/phase1_gate.gd` is a separate headless `SceneTree` proof
+  (not part of `tests/run_tests.gd`), wired into `tools/verify.py`
+  as a gate immediately after the headless tests. It loads
+  `scenes/shop.tscn`, calls `shop.restart_day(12345)` then
+  `shop.set_day_paused(true)`, stocks one keyboard and one mouse
+  via `OracleBot`, spawns a keyboard then a mouse customer, pays
+  both through the real player path at the till (including the
+  queued second customer), and proves a lost outcome with a short
+  patience. It asserts exact catalog money and served/lost counts,
+  prints PASS/FAIL lines and a final summary, and exits 0 only
+  when every check passes.

@@ -10,7 +10,8 @@ python tools/verify.py
 Linux/CI). It is non-mutating apart from the gitignored `.godot/`
 import cache. Gates, in order: `gdformat --check`, `gdlint`,
 `godot --headless --check-only --script` for every `.gd` file,
-headless automated tests (`tests/run_tests.gd`), Readability Gallery
+headless automated tests (`tests/run_tests.gd`), the Phase 1 gate
+multi-customer sale proof (`scripts/phase1_gate.gd`), Readability Gallery
 deterministic checks plus the golden-diff gate
 (`scripts/gallery_verify.gd`; the golden diff skips cleanly with an
 explicit message when no approved goldens or windowed captures are
@@ -154,3 +155,28 @@ served/lost counts, matching the HUD. Pressing `R` then resets
 money, stock, queue and counts to opening state and starts a
 fresh day (default seed 12345). The automated HUD/summary/
 restart checks live in `tests/run_tests.gd` (issue #15 section).
+
+### Phase 1 gate / playable day (issue #16)
+
+Run the one entry-point command from the repository root:
+
+```powershell
+.\run.bat
+```
+
+`run.bat` resolves Godot (from `GODOT_BIN`, then `PATH`, then common
+install/download locations) and launches `res://scenes/shop.tscn`;
+a windowed run auto-starts a seeded day on opening stock. Optionally
+pass `-- --seed=<int>` after `run.bat` to change the seed.
+
+Expected: the HUD shows `Money`, per-shelf stock, and
+`Served`/`Lost`, and updates on stocking, sales and lost customers.
+Customers browse, pick, and queue at the till (only the front shows
+`Accept payment`); waiting customers who run out of patience leave
+unpaid (`Lost` rises, money unchanged). Paying the front customer
+advances the next customer to the front. When all arrivals have
+fired and the last customers have left, the end-of-day summary
+appears with final money and `Served`/`Lost` matching the HUD;
+pressing `R` starts a fresh day. The automated multi-customer sale
+proof lives in `scripts/phase1_gate.gd`, run by `python
+tools/verify.py` after the headless tests.
