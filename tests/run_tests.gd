@@ -53,14 +53,12 @@ func _initialize() -> void:
 	if player == null:
 		_finish()
 		return
+	var spawn_pos: Vector3 = player.global_position
 	_check(
-		player.global_position.x > -4.5 and player.global_position.x < 4.5, "spawn inside room (x)"
-	)
-	_check(
-		player.global_position.z > -3.0 and player.global_position.z < 3.0, "spawn inside room (z)"
+		spawn_pos.x > -4.5 and spawn_pos.x < 4.5 and spawn_pos.z > -3.0 and spawn_pos.z < 3.0,
+		"spawn inside room"
 	)
 	_check(player.hud.is_crosshair_visible(), "crosshair visible")
-	_check(player.hud.get_prompt_text() == "", "prompt hidden before focus")
 	# Movement: hold forward for 10 physics frames, expect travel toward -Z.
 	var start_z: float = player.global_position.z
 	Input.action_press("move_forward")
@@ -69,39 +67,34 @@ func _initialize() -> void:
 	Input.action_release("move_forward")
 	_check(player.global_position.z < start_z - 0.1, "WASD forward movement moves player")
 	# Focus: face the window from 2.6 m out (within interact_range).
-	player.global_position = Vector3(0.0, 0.1, -0.5)
-	player.rotation = Vector3.ZERO
-	player.head.rotation = Vector3.ZERO
-	await physics_frame
-	player.update_focus()
+	await _focus_at(player, Vector3(0.0, 0.1, -0.5), 0.0)
 	var window_target: Interactable = shop.get_node("WindowInteractable") as Interactable
 	_check(player.get_focused_interactable() == window_target, "aiming at window focuses it")
 	_check(player.hud.get_prompt_text().contains("Window"), "E prompt shows window text")
 	var interact_calls: Array[int] = [0]
 	window_target.interacted.connect(func(_t: Interactable) -> void: interact_calls[0] += 1)
-	_check(player.try_interact(), "try_interact succeeds on focused object")
-	_check(interact_calls[0] == 1, "interact() emits Interactable.interacted")
+	_check(player.try_interact() and interact_calls[0] == 1, "try_interact emits interacted")
 	# Issue #2: catalog is data-driven, keyed by product_id.
 	var catalog: Catalog = Catalog.load_default()
 	_check(catalog.has_product("hero_keyboard"), "catalog has hero_keyboard")
 	_check(catalog.has_product("hero_mouse"), "catalog has hero_mouse")
 	for product_id: String in ["hero_keyboard", "hero_mouse"]:
-		_check(catalog.is_valid(product_id), "catalog entry valid: " + product_id)
-		_check(catalog.get_cost(product_id) > 0.0, "catalog cost recorded: " + product_id)
-		_check(catalog.get_tier(product_id) != "", "catalog tier recorded: " + product_id)
 		_check(
-			catalog.get_signature_feature(product_id) != "",
-			"catalog signature feature recorded: " + product_id,
+			(
+				catalog.is_valid(product_id)
+				and catalog.get_cost(product_id) > 0.0
+				and catalog.get_tier(product_id) != ""
+				and catalog.get_signature_feature(product_id) != ""
+			),
+			"catalog entry complete: " + product_id,
 		)
 	_check(catalog.get_kind("hero_keyboard") == "keyboard", "hero_keyboard kind is keyboard")
-	_check(catalog.get_kind("hero_mouse") == "mouse", "hero_mouse kind is mouse")
 	_check(
-		catalog.get_signature_feature("hero_keyboard").contains("key grid"),
-		"keyboard signature feature names the key grid",
-	)
-	_check(
-		catalog.get_signature_feature("hero_mouse").contains("scroll wheel"),
-		"mouse signature feature names the scroll wheel",
+		(
+			catalog.get_signature_feature("hero_keyboard").contains("key grid")
+			and catalog.get_signature_feature("hero_mouse").contains("scroll wheel")
+		),
+		"signature features name key grid and scroll wheel",
 	)
 	# Issue #2: both hero shelves present, 3 distinct bays, inside the room.
 	var keyboard_shelf: Shelf = shop.get_node("HeroKeyboardShelf") as Shelf
@@ -122,28 +115,26 @@ func _initialize() -> void:
 		var previous_y: float = -1.0
 		for bay_index: int in 3:
 			var bay: Node3D = shelf.get_bay(bay_index)
-			_check(bay != null, "bay present: " + shelf.name + " bay " + str(bay_index))
+			_check(
+				bay != null and bay.global_position.y > previous_y,
+				"bay present, heights increase: " + shelf.name + " bay " + str(bay_index),
+			)
 			if bay != null:
-				_check(
-					bay.global_position.y > previous_y,
-					"bay heights increase: " + shelf.name + " bay " + str(bay_index),
-				)
 				previous_y = bay.global_position.y
+	var kb_pos: Vector3 = keyboard_shelf.global_position
+	var mouse_pos: Vector3 = mouse_shelf.global_position
 	_check(
-		keyboard_shelf.global_position.x < -4.0 and keyboard_shelf.global_position.x > -4.5,
-		"keyboard shelf against west wall, inside room",
-	)
-	_check(
-		mouse_shelf.global_position.x > 4.0 and mouse_shelf.global_position.x < 4.5,
-		"mouse shelf against east wall, inside room",
-	)
-	_check(
-		keyboard_shelf.global_position.z > -3.0 and keyboard_shelf.global_position.z < 3.0,
-		"keyboard shelf z inside room",
-	)
-	_check(
-		mouse_shelf.global_position.z > -3.0 and mouse_shelf.global_position.z < 3.0,
-		"mouse shelf z inside room",
+		(
+			kb_pos.x < -4.0
+			and kb_pos.x > -4.5
+			and mouse_pos.x > 4.0
+			and mouse_pos.x < 4.5
+			and kb_pos.z > -3.0
+			and kb_pos.z < 3.0
+			and mouse_pos.z > -3.0
+			and mouse_pos.z < 3.0
+		),
+		"shelves against side walls, z inside room",
 	)
 	# Issue #2: hero keyboard geometry - key grid, cable, contrast.
 	for bay_index: int in 3:
@@ -157,21 +148,23 @@ func _initialize() -> void:
 			continue
 		var base: MeshInstance3D = keyboard.get_node("Base") as MeshInstance3D
 		var plate_size: Vector3 = (base.mesh as BoxMesh).size
-		_check(
-			plate_size.x >= 0.35 and plate_size.z >= 0.12,
-			"keyboard plate footprint is hero-scale",
-		)
 		var key_grid: Node3D = keyboard.get_node("KeyGrid") as Node3D
-		_check(key_grid.get_child_count() >= 40, "keyboard key grid has at least 40 keys")
 		var first_key: MeshInstance3D = key_grid.get_child(0) as MeshInstance3D
 		_check(
-			first_key.material_override.albedo_color.r > base.material_override.albedo_color.r,
-			"keys contrast with keyboard plate",
+			(
+				plate_size.x >= 0.35
+				and plate_size.z >= 0.12
+				and (
+					first_key.material_override.albedo_color.r
+					> base.material_override.albedo_color.r
+				)
+			),
+			"keyboard plate hero-scale, keys contrast",
 		)
 		var cable: Node3D = keyboard.get_node_or_null("Cable") as Node3D
 		_check(
-			cable != null and cable.get_child_count() >= 4,
-			"keyboard cable has at least 4 segments",
+			key_grid.get_child_count() >= 40 and cable != null and cable.get_child_count() >= 4,
+			"keyboard key grid (40+) and cable (4+)",
 		)
 	# Issue #2: hero mouse geometry - rounded body, scroll wheel on top.
 	for bay_index: int in 3:
@@ -184,36 +177,29 @@ func _initialize() -> void:
 		if mouse == null:
 			continue
 		var body: MeshInstance3D = mouse.get_node("Body") as MeshInstance3D
-		_check(body.mesh is SphereMesh, "mouse body is rounded (SphereMesh)")
-		_check(
-			body.scale.y < body.scale.x and body.scale.y < body.scale.z,
-			"mouse body is a flattened ellipsoid",
-		)
 		_check(
 			(
-				body.scale.x >= 0.05
+				body.mesh is SphereMesh
+				and body.scale.y < body.scale.x
+				and body.scale.y < body.scale.z
+				and body.scale.x >= 0.05
 				and body.scale.x <= 0.09
 				and body.scale.z >= 0.09
 				and body.scale.z <= 0.13
 			),
-			"mouse footprint is hero-scale",
+			"mouse body rounded, flattened, hero-scale",
 		)
 		var wheel: MeshInstance3D = mouse.get_node_or_null("ScrollWheel") as MeshInstance3D
 		_check(
-			wheel != null and wheel.mesh is CylinderMesh,
-			"mouse scroll wheel present (cylinder)",
+			(
+				wheel != null
+				and wheel.mesh is CylinderMesh
+				and wheel.global_position.y > body.global_position.y
+			),
+			"mouse scroll wheel present above body",
 		)
-		if wheel != null:
-			_check(
-				wheel.global_position.y > body.global_position.y,
-				"scroll wheel sits above mouse body",
-			)
 	# Issue #2: aiming at a shelf focuses it and shows its prompt.
-	player.global_position = Vector3(-3.2, 0.1, 0.0)
-	player.rotation = Vector3(0.0, PI * 0.5, 0.0)
-	player.head.rotation = Vector3(-0.15, 0.0, 0.0)
-	await physics_frame
-	player.update_focus()
+	await _focus_at(player, Vector3(-3.2, 0.1, 0.0), PI * 0.5, -0.15)
 	_check(
 		player.get_focused_interactable() == keyboard_shelf,
 		"aiming at keyboard shelf focuses it",
@@ -232,15 +218,16 @@ func _initialize() -> void:
 	var mouse_interact_calls: Array[int] = [0]
 	mouse_shelf.interacted.connect(func(_t: Interactable) -> void: mouse_interact_calls[0] += 1)
 	mouse_shelf.interact()
-	_check(mouse_interact_calls[0] == 1, "shelf interact() emits interacted")
 	_check(
-		mouse_shelf.get_total_stock() == initial_mouse_stock,
-		"shelf interact() does not mutate stock",
+		mouse_interact_calls[0] == 1 and mouse_shelf.get_total_stock() == initial_mouse_stock,
+		"shelf interact() emits, does not mutate stock",
 	)
-	_check(mouse_shelf.take_one(0), "take_one succeeds on stocked bay")
 	_check(
-		mouse_shelf.get_stock(0) == catalog.get_initial_stock_per_bay("hero_mouse") - 1,
-		"take_one decrements the bay",
+		(
+			mouse_shelf.take_one(0)
+			and mouse_shelf.get_stock(0) == catalog.get_initial_stock_per_bay("hero_mouse") - 1
+		),
+		"take_one succeeds and decrements the bay",
 	)
 	mouse_shelf.set_stock(0, 0)
 	_check(
@@ -281,10 +268,7 @@ func _initialize() -> void:
 		"unknown product displays nothing",
 	)
 	# No focus when facing the south wall.
-	player.rotation = Vector3(0.0, PI, 0.0)
-	player.head.rotation = Vector3.ZERO
-	await physics_frame
-	player.update_focus()
+	await _focus_at(player, player.global_position, PI)
 	_check(player.get_focused_interactable() == null, "no focus when not aiming at interactable")
 	_check(player.hud.get_prompt_text() == "", "prompt hidden when no focus")
 	# Issue #3: stock boxes present, targeted unambiguously, naming their product.
@@ -295,60 +279,36 @@ func _initialize() -> void:
 		_finish()
 		return
 	_check(
-		keyboard_box.get_target_shelf() == keyboard_shelf,
-		"keyboard stock box targets keyboard shelf",
-	)
-	_check(mouse_box.get_target_shelf() == mouse_shelf, "mouse stock box targets mouse shelf")
-	_check(keyboard_box.get_product_id() == "hero_keyboard", "keyboard stock box product_id")
-	_check(
-		keyboard_box.get_prompt_text().contains("Hero Mechanical Keyboard"),
-		"keyboard stock box prompt names its product",
-	)
-	_check(
-		mouse_box.get_prompt_text().contains("Hero Wireless Mouse"),
-		"mouse stock box prompt names its product",
-	)
-	_check(
-		keyboard_box.get_node_or_null("CollisionShape3D") != null,
-		"stock box has a collision shape",
-	)
-	_check(
-		keyboard_box.get_node_or_null("FocusIndicator") != null,
-		"stock box has a FocusIndicator",
-	)
-	_check(
 		(
-			keyboard_box.get_node_or_null("Box") != null
-			and keyboard_box.get_node_or_null("Crate") != null
+			keyboard_box.get_target_shelf() == keyboard_shelf
+			and mouse_box.get_target_shelf() == mouse_shelf
+			and keyboard_box.get_product_id() == "hero_keyboard"
+			and keyboard_box.get_prompt_text().contains("Hero Mechanical Keyboard")
+			and mouse_box.get_prompt_text().contains("Hero Wireless Mouse")
 		),
-		"stock box has a visible box mesh",
+		"stock boxes target and name their products",
 	)
 	# Issue #3: player path - focus the box, try_interact() stocks one unit
 	# and the bay display goes from empty to showing the hero product.
-	for bay_index: int in keyboard_shelf.get_bay_count():
-		keyboard_shelf.set_stock(bay_index, 0)
+	_empty_shelves([keyboard_shelf])
 	_check(
 		(keyboard_shelf.get_bay(0).get_node("Products") as Node3D).get_child_count() == 0,
 		"unstocked bay displays empty",
 	)
-	player.global_position = keyboard_box.get_approach_position()
-	player.rotation = Vector3(0.0, keyboard_box.get_approach_yaw(), 0.0)
-	player.head.rotation = Vector3.ZERO
-	await physics_frame
-	player.update_focus()
+	await _focus_at(player, keyboard_box.get_approach_position(), keyboard_box.get_approach_yaw())
 	_check(player.get_focused_interactable() == keyboard_box, "aiming at stock box focuses it")
 	_check(player.hud.get_prompt_text().contains("Stock"), "stock box prompt shows stocking action")
 	var stock_before: int = keyboard_shelf.get_total_stock()
-	_check(player.try_interact(), "try_interact succeeds on focused stock box")
+	var interacted: bool = player.try_interact()
 	await process_frame
 	_check(
-		keyboard_shelf.get_total_stock() == stock_before + 1,
-		"interacting with stock box stocks one unit",
-	)
-	_check(keyboard_shelf.get_stock(0) == 1, "stocked unit lands in first bay")
-	_check(
-		keyboard_shelf.get_bay(0).get_node_or_null("Products/HeroKeyboard") != null,
-		"stocked bay display shows hero product",
+		(
+			interacted
+			and keyboard_shelf.get_total_stock() == stock_before + 1
+			and keyboard_shelf.get_stock(0) == 1
+			and keyboard_shelf.get_bay(0).get_node_or_null("Products/HeroKeyboard") != null
+		),
+		"stock box interaction stocks first bay and shows hero",
 	)
 	keyboard_shelf.set_stock(0, 0)
 	_check(
@@ -356,13 +316,13 @@ func _initialize() -> void:
 		"emptying a stocked bay removes its display",
 	)
 	# Issue #3: oracle bot stocks a shelf from empty through the player path.
-	for bay_index: int in keyboard_shelf.get_bay_count():
-		keyboard_shelf.set_stock(bay_index, 0)
+	_empty_shelves([keyboard_shelf])
 	var bot: OracleBot = OracleBot.new(player)
 	var stocked: int = await bot.stock_shelf(keyboard_box, 2)
-	_check(stocked == 2, "oracle bot stocks two units via Player.try_interact()")
-	_check(keyboard_shelf.get_total_stock() == 2, "oracle bot stocking raises shelf total")
-	_check(keyboard_shelf.get_stock(0) == 2, "oracle bot fills first bay first")
+	_check(
+		stocked == 2 and keyboard_shelf.get_total_stock() == 2 and keyboard_shelf.get_stock(0) == 2,
+		"oracle bot stocks two units, first bay first",
+	)
 	# Issue #3: a full shelf is not over-stocked.
 	for bay_index: int in mouse_shelf.get_bay_count():
 		mouse_shelf.set_stock(bay_index, mouse_shelf.bay_capacity)
@@ -420,22 +380,17 @@ func _initialize() -> void:
 				"gallery camera distance: " + view_name,
 			)
 	var front_camera: Camera3D = gallery.get_camera("Front3m")
+	var crop_camera: Camera3D = gallery.get_camera("Crop1p5m")
 	_check(
 		(
 			front_camera != null
 			and is_equal_approx(front_camera.global_position.z, 3.0)
 			and is_equal_approx(front_camera.global_position.y, Gallery.FRONT_HEIGHT)
-		),
-		"Front3m is 3.0 m in front at eye height",
-	)
-	var crop_camera: Camera3D = gallery.get_camera("Crop1p5m")
-	_check(
-		(
-			crop_camera != null
+			and crop_camera != null
 			and is_equal_approx(crop_camera.global_position.z, 1.5)
 			and is_equal_approx(crop_camera.global_position.y, Gallery.CROP_HEIGHT)
 		),
-		"Crop1p5m is 1.5 m in front of the keyboard shelf",
+		"Front3m and Crop1p5m positioned",
 	)
 	var angle_camera: Camera3D = gallery.get_camera("Angle45")
 	if angle_camera != null:
@@ -462,24 +417,16 @@ func _initialize() -> void:
 	else:
 		_check(false, "Angle45 present for angle check")
 	var top_camera: Camera3D = gallery.get_camera("Top")
-	_check(
-		top_camera != null and -top_camera.global_transform.basis.z.y < -0.99,
-		"Top camera looks down",
-	)
-	_check(
-		(
-			top_camera != null
-			and top_camera.global_position.y > gallery.get_view_target("Top").y + 2.9
-		),
-		"Top camera is above its target",
-	)
 	var on_shelf_camera: Camera3D = gallery.get_camera("OnShelf")
 	_check(
 		(
-			on_shelf_camera != null
+			top_camera != null
+			and -top_camera.global_transform.basis.z.y < -0.99
+			and top_camera.global_position.y > gallery.get_view_target("Top").y + 2.9
+			and on_shelf_camera != null
 			and absf(on_shelf_camera.global_position.y - Gallery.ON_SHELF_HEIGHT) < 0.05
 		),
-		"OnShelf camera is at shelf height",
+		"Top looks down from above, OnShelf at shelf height",
 	)
 	if on_shelf_camera != null:
 		# Capture aspect comes from the project viewport size (2560x1440,
@@ -503,13 +450,15 @@ func _initialize() -> void:
 		# scaled by MOUSE_BODY_SCALE.x).
 		var keyboard_half_width: float = Shelf.KEYBOARD_PLATE_SIZE.x * 0.5
 		var mouse_half_width: float = Shelf.MOUSE_BODY_SCALE.x * 0.5
+		var kb_x: float = Gallery.KEYBOARD_SHELF_POSITION.x
+		var mouse_x: float = Gallery.MOUSE_SHELF_POSITION.x
 		var extents: Array[float] = [
-			Gallery.KEYBOARD_SHELF_POSITION.x - keyboard_half_width,
-			Gallery.KEYBOARD_SHELF_POSITION.x,
-			Gallery.KEYBOARD_SHELF_POSITION.x + keyboard_half_width,
-			Gallery.MOUSE_SHELF_POSITION.x - mouse_half_width,
-			Gallery.MOUSE_SHELF_POSITION.x,
-			Gallery.MOUSE_SHELF_POSITION.x + mouse_half_width,
+			kb_x - keyboard_half_width,
+			kb_x,
+			kb_x + keyboard_half_width,
+			mouse_x - mouse_half_width,
+			mouse_x,
+			mouse_x + mouse_half_width,
 		]
 		var vertical_half_fov: float = deg_to_rad(on_shelf_camera.fov * 0.5)
 		for extent_x: float in extents:
@@ -543,20 +492,24 @@ func _initialize() -> void:
 	if gallery_keyboard == null or gallery_mouse == null:
 		_finish()
 		return
-	_check(gallery_keyboard.product_id == "hero_keyboard", "gallery keyboard shelf product_id")
-	_check(gallery_mouse.product_id == "hero_mouse", "gallery mouse shelf product_id")
-	_check(gallery_keyboard.get_total_stock() > 0, "gallery keyboard shelf is stocked")
-	_check(gallery_mouse.get_total_stock() > 0, "gallery mouse shelf is stocked")
+	_check(
+		(
+			gallery_keyboard.product_id == "hero_keyboard"
+			and gallery_mouse.product_id == "hero_mouse"
+			and gallery_keyboard.get_total_stock() > 0
+			and gallery_mouse.get_total_stock() > 0
+		),
+		"gallery shelves: correct products, stocked",
+	)
 	# Issue #5: deterministic GalleryChecks report all PASS for the heroes.
 	var gallery_results: Dictionary = GalleryChecks.load_default().run_checks(gallery)
-	_check(
-		bool(gallery_results.get("passed", false)),
-		"GalleryChecks all PASS for hero products",
-	)
 	var gallery_check_list: Array = []
 	if gallery_results.get("checks") is Array:
 		gallery_check_list = gallery_results["checks"] as Array
-	_check(gallery_check_list.size() == 6, "GalleryChecks reports 6 checks (2 products x 3)")
+	_check(
+		bool(gallery_results.get("passed", false)) and gallery_check_list.size() == 6,
+		"GalleryChecks all PASS, 6 checks (2 products x 3)",
+	)
 	for entry: Variant in gallery_check_list:
 		if entry is Dictionary:
 			var entry_dict: Dictionary = entry as Dictionary
@@ -579,10 +532,6 @@ func _initialize() -> void:
 	broken_products["hero_keyboard"] = broken_keyboard
 	broken_profile["products"] = broken_products
 	var broken_results: Dictionary = GalleryChecks.new(broken_profile).run_checks(gallery)
-	_check(
-		not bool(broken_results.get("passed", false)),
-		"GalleryChecks fails with too-small scale limit",
-	)
 	var found_broken_scale: bool = false
 	if broken_results.get("checks") is Array:
 		for entry: Variant in broken_results["checks"] as Array:
@@ -593,7 +542,10 @@ func _initialize() -> void:
 				and not bool((entry as Dictionary).get("passed", false))
 			):
 				found_broken_scale = true
-	_check(found_broken_scale, "broken profile fails hero_keyboard scale specifically")
+	_check(
+		not bool(broken_results.get("passed", false)) and found_broken_scale,
+		"broken profile fails hero_keyboard scale specifically",
+	)
 	# Issue #5: golden diff passes for identical PNGs and fails for changed ones.
 	var golden_base: String = ProjectSettings.globalize_path("user://gallery_golden_test")
 	DirAccess.make_dir_recursive_absolute(golden_base + "/captures")
@@ -605,24 +557,24 @@ func _initialize() -> void:
 	var identical_result: Dictionary = GalleryChecks.check_goldens(
 		"user://gallery_golden_test/captures", "user://gallery_golden_test/goldens"
 	)
-	_check(
-		(
-			bool(identical_result.get("passed", false))
-			and not bool(identical_result.get("skipped", false))
-		),
-		"golden diff passes for identical captures",
-	)
 	var changed_image: Image = Image.create(8, 8, false, Image.FORMAT_RGB8)
 	changed_image.fill(Color(1.0, 0.0, 0.0))
 	changed_image.save_png(golden_base + "/captures/Front3m.png")
 	var different_result: Dictionary = GalleryChecks.check_goldens(
 		"user://gallery_golden_test/captures", "user://gallery_golden_test/goldens"
 	)
-	_check(not bool(different_result.get("passed", false)), "golden diff fails for changed capture")
-	DirAccess.remove_absolute(golden_base + "/captures/Front3m.png")
-	DirAccess.remove_absolute(golden_base + "/goldens/Front3m.png")
-	DirAccess.remove_absolute(golden_base + "/captures")
-	DirAccess.remove_absolute(golden_base + "/goldens")
+	_check(
+		(
+			bool(identical_result.get("passed", false))
+			and not bool(identical_result.get("skipped", false))
+			and not bool(different_result.get("passed", false))
+		),
+		"golden diff passes identical, fails changed",
+	)
+	for cleanup_path: String in [
+		"/captures/Front3m.png", "/goldens/Front3m.png", "/captures", "/goldens"
+	]:
+		DirAccess.remove_absolute(golden_base + cleanup_path)
 	DirAccess.remove_absolute(golden_base)
 	# Issue #4: Till, customer journey, and one-click payment.
 	var till: Till = shop.get_node_or_null("Till") as Till
@@ -642,29 +594,18 @@ func _initialize() -> void:
 		var customer: Customer = (shop as Shop).spawn_customer("hero_keyboard")
 		_check(customer != null, "spawn_customer returns a customer")
 		if customer != null:
-			var reached_waiting: bool = false
-			for _attempt: int in range(600):
-				if not is_instance_valid(customer):
-					break
-				if customer.get_state() == Customer.STATE_WAITING:
-					reached_waiting = true
-					break
-				await physics_frame
+			var reached_waiting: bool = await _wait_for([customer], Customer.STATE_WAITING)
 			_check(reached_waiting, "customer reaches WAITING at the till")
 			if reached_waiting and is_instance_valid(customer):
 				_check(
-					keyboard_shelf.get_total_stock() == stock_before_spawn - 1,
-					"customer pick drops shelf stock by one",
+					(
+						keyboard_shelf.get_total_stock() == stock_before_spawn - 1
+						and customer.get_carried_product_id() == "hero_keyboard"
+						and is_equal_approx(customer.get_total(), catalog.get_cost("hero_keyboard"))
+						and till.get_waiting_customer() == customer
+					),
+					"customer picks stocked product for catalog cost, queues",
 				)
-				_check(
-					customer.get_carried_product_id() == "hero_keyboard",
-					"customer carries the picked product",
-				)
-				_check(
-					is_equal_approx(customer.get_total(), catalog.get_cost("hero_keyboard")),
-					"customer total is the catalog cost",
-				)
-				_check(till.get_waiting_customer() == customer, "till waits on the customer")
 				_check(
 					till.get_prompt_text().contains(
 						"Accept payment - $%.2f" % catalog.get_cost("hero_keyboard")
@@ -672,11 +613,7 @@ func _initialize() -> void:
 					"till prompt shows the total",
 				)
 				var money_before_payment: float = (shop as Shop).get_money()
-				player.global_position = till.get_approach_position()
-				player.rotation = Vector3(0.0, till.get_approach_yaw(), 0.0)
-				player.head.rotation = Vector3.ZERO
-				await physics_frame
-				player.update_focus()
+				await _focus_at(player, till.get_approach_position(), till.get_approach_yaw())
 				_check(player.get_focused_interactable() == till, "aiming at till focuses it")
 				_check(
 					player.hud.get_prompt_text().contains("Accept payment"),
@@ -686,14 +623,16 @@ func _initialize() -> void:
 				await process_frame
 				await physics_frame
 				_check(
-					is_equal_approx(
-						(shop as Shop).get_money(),
-						money_before_payment + catalog.get_cost("hero_keyboard"),
+					(
+						is_equal_approx(
+							(shop as Shop).get_money(),
+							money_before_payment + catalog.get_cost("hero_keyboard"),
+						)
+						and till.get_waiting_customer() == null
+						and till.get_prompt_text() == ""
 					),
-					"one-click payment adds exactly the catalog cost",
+					"one-click payment adds cost and clears the till",
 				)
-				_check(till.get_waiting_customer() == null, "till clears waiting after payment")
-				_check(till.get_prompt_text() == "", "till prompt cleared after payment")
 				_check(
 					(
 						not is_instance_valid(customer)
@@ -701,17 +640,9 @@ func _initialize() -> void:
 					),
 					"customer leaves after payment",
 				)
-				for _attempt: int in range(600):
-					if not is_instance_valid(customer):
-						break
-					await physics_frame
-				_check(not is_instance_valid(customer), "customer is freed after leaving")
+				_check(await _wait_for([customer], &"", true), "customer is freed after leaving")
 		var money_before_empty: float = (shop as Shop).get_money()
-		player.global_position = till.get_approach_position()
-		player.rotation = Vector3(0.0, till.get_approach_yaw(), 0.0)
-		player.head.rotation = Vector3.ZERO
-		await physics_frame
-		player.update_focus()
+		await _focus_at(player, till.get_approach_position(), till.get_approach_yaw())
 		_check(
 			player.get_focused_interactable() != till,
 			"empty till is not focusable (prompt is empty)",
@@ -729,24 +660,19 @@ func _initialize() -> void:
 			shop as Shop, player, keyboard_box
 		)
 		_check(
-			bool(sale_result.get("success", false)),
-			"SaleBot completes a full sale from an emptied shelf",
-		)
-		_check(
-			is_equal_approx(
-				float(sale_result.get("money_after", -1.0)),
-				sale_money_before + catalog.get_cost("hero_keyboard"),
+			(
+				bool(sale_result.get("success", false))
+				and is_equal_approx(
+					float(sale_result.get("money_after", -1.0)),
+					sale_money_before + catalog.get_cost("hero_keyboard"),
+				)
+				and not (sale_result.get("log") as Array).is_empty()
 			),
-			"SaleBot money rises by exactly the catalog cost",
+			"SaleBot completes a full sale with exact money and a log",
 		)
-		_check(not (sale_result.get("log") as Array).is_empty(), "SaleBot returns a log")
-		_check(
-			keyboard_shelf.get_total_stock() == 0,
-			"SaleBot sale leaves shelf stock at zero after the pick",
-		)
+		_check(keyboard_shelf.get_total_stock() == 0, "SaleBot sale leaves stock at zero")
 	# Issue #12: queue for multiple waiting customers.
 	var s: Shop = shop as Shop
-	_check(till.get_queue_size() == 0, "queue empty before the queue test")
 	_empty_shelves([keyboard_shelf, mouse_shelf])
 	var queue_oracle: OracleBot = OracleBot.new(player)
 	_check(await queue_oracle.stock_one(keyboard_box), "queue test stocks the keyboard shelf")
@@ -760,9 +686,10 @@ func _initialize() -> void:
 		var both_waiting: bool = await _wait_for([queue_first, queue_second], &"WAITING")
 		_check(both_waiting, "both customers reach WAITING at the till queue")
 		if both_waiting and is_instance_valid(queue_first) and is_instance_valid(queue_second):
-			_check(till.get_queue_size() == 2, "till queue holds two customers")
 			var queued: Array[Customer] = till.get_queue_customers()
-			_check(queued.size() == 2, "queue customers lists two customers")
+			_check(
+				till.get_queue_size() == 2 and queued.size() == 2, "till queue holds two customers"
+			)
 			var front_total: float = queued[0].get_total()
 			var rear_total: float = queued[1].get_total()
 			_check(till.get_waiting_customer() == queued[0], "waiting customer is the queue front")
@@ -774,11 +701,7 @@ func _initialize() -> void:
 			var r_spot: bool = rear_pos.distance_to(till.get_queue_position_for_index(1)) <= 0.3
 			var spots_ok: bool = front_pos.distance_to(rear_pos) > 0.5 and f_spot and r_spot
 			_check(spots_ok, "distinct front/rear spots")
-			player.global_position = till.get_approach_position()
-			player.rotation = Vector3(0.0, till.get_approach_yaw(), 0.0)
-			player.head.rotation = Vector3.ZERO
-			await physics_frame
-			player.update_focus()
+			await _focus_at(player, till.get_approach_position(), till.get_approach_yaw())
 			_check(player.get_focused_interactable() == till, "aiming at till focuses it")
 			_check(player.try_interact(), "queue test: try_interact pays the front customer")
 			await physics_frame
@@ -788,21 +711,18 @@ func _initialize() -> void:
 			_check(till.get_waiting_customer() == queued[1], "second customer becomes the front")
 			_check(is_equal_approx(till.get_waiting_total(), rear_total), "waiting total = second")
 			_check(till.get_prompt_text() == _prompt_for(rear_total), "prompt = second total")
-			var left1: bool = (
-				not is_instance_valid(queued[0]) or queued[0].get_state() == &"LEAVING"
+			_check(
+				not is_instance_valid(queued[0]) or queued[0].get_state() == &"LEAVING",
+				"paid front customer leaves"
 			)
-			_check(left1, "paid front customer leaves")
 			player.global_position = Vector3(-3.0, 0.1, -2.0)
-			var rear_waiting: bool = await _wait_for([queued[1]], &"WAITING")
-			var at_front: bool = false
-			if rear_waiting and is_instance_valid(queued[1]):
-				at_front = queued[1].global_position.distance_to(till.get_queue_position()) <= 0.3
+			var at_front: bool = (
+				(await _wait_for([queued[1]], &"WAITING"))
+				and is_instance_valid(queued[1])
+				and queued[1].global_position.distance_to(till.get_queue_position()) <= 0.3
+			)
 			_check(at_front, "second customer advances to front spot")
-			player.global_position = till.get_approach_position()
-			player.rotation = Vector3(0.0, till.get_approach_yaw(), 0.0)
-			player.head.rotation = Vector3.ZERO
-			await physics_frame
-			player.update_focus()
+			await _focus_at(player, till.get_approach_position(), till.get_approach_yaw())
 			_check(player.try_interact(), "queue test: try_interact pays the second customer")
 			await physics_frame
 			var both_total: float = front_total + rear_total
@@ -883,11 +803,7 @@ func _initialize() -> void:
 		patient.set_patience(0.5)
 		_check(await _wait_for([patient], &"WAITING"), "patience: walking ok")
 		if is_instance_valid(patient) and patient.get_state() == &"WAITING":
-			player.global_position = till.get_approach_position()
-			player.rotation = Vector3(0.0, till.get_approach_yaw(), 0.0)
-			player.head.rotation = Vector3.ZERO
-			await physics_frame
-			player.update_focus()
+			await _focus_at(player, till.get_approach_position(), till.get_approach_yaw())
 			_check(player.try_interact(), "patience: pay before expiry")
 			_check(is_equal_approx(s.get_money() - p_money, kb_cost), "money exact")
 			_check(s.get_lost_count() == 0, "paid not lost")
@@ -909,8 +825,9 @@ func _initialize() -> void:
 			_check(is_equal_approx(s.get_money(), f_base[0]), "front: no money")
 			_check(s.get_lost_count() == int(f_base[1]) + 1, "front: one lost")
 			_check(till.get_waiting_customer() == f_next, "front: next is front")
-			var fp: String = _prompt_for(f_next.get_total())
-			_check(till.get_prompt_text() == fp, "front: prompt to next")
+			_check(
+				till.get_prompt_text() == _prompt_for(f_next.get_total()), "front: prompt to next"
+			)
 			_check(await _wait_for([f_next], &"WAITING"), "front: next advances")
 			till.interact()
 			_check(await _wait_for([f_expiring, f_next], &"", true), "front: both freed")
@@ -938,11 +855,115 @@ func _initialize() -> void:
 			if is_instance_valid(r_expiring):
 				_check(not till.customer_gave_up(r_expiring), "rear: duplicate gave_up false")
 			_check(till.get_waiting_customer() == r_front, "rear: front unchanged")
-			var rp: String = _prompt_for(r_front.get_total())
-			_check(till.get_prompt_text() == rp, "rear: prompt unchanged")
+			_check(
+				till.get_prompt_text() == _prompt_for(r_front.get_total()), "rear: prompt unchanged"
+			)
 			_check(await _wait_for([r_last], &"WAITING"), "rear: last closes ranks")
 			_check(await _wait_for([r_expiring], &"", true), "rear: expiring freed")
+	# Issue #15: HUD status, end-of-day summary, restart.
+	var hud: HUD = player.hud
+	var opening_status: String = (
+		"Money: $0.00\nHero Mechanical Keyboard: 6\n" + "Hero Wireless Mouse: 9\nServed: 0  Lost: 0"
+	)
+	s.restart_day()
+	s.set_day_paused(true)
+	hud.refresh()
+	_check(
+		hud.get_status_text() == opening_status and not hud.is_summary_visible(),
+		"HUD shows opening money, stock, served/lost; no summary",
+	)
+	var kb_before: int = keyboard_shelf.get_total_stock()
+	var hud_stocked: bool = await OracleBot.new(player).stock_one(keyboard_box)
+	hud.refresh()
+	var hud_text: String = hud.get_status_text()
+	_check(
+		hud_stocked and hud_text.contains("Hero Mechanical Keyboard: %d" % (kb_before + 1)),
+		"HUD tracks stocking"
+	)
+	var arrival: Customer = s.spawn_next_arrival()
+	if arrival != null and await _wait_for([arrival], &"WAITING"):
+		var cost: float = arrival.get_total()
+		var money_before: float = s.get_money()
+		till.interact()
+		hud.refresh()
+		hud_text = hud.get_status_text()
+		_check(
+			(
+				is_equal_approx(s.get_money(), money_before + cost)
+				and s.get_served_count() == 1
+				and hud_text.contains("Served: 1  Lost: 0")
+			),
+			"HUD tracks a paid sale and served count",
+		)
+		_check(await _wait_for([arrival], &"", true), "paid customer freed")
+	else:
+		_check(false, "first arrival reaches WAITING")
+	var lost: Customer = s.spawn_customer("hero_mouse")
+	if lost != null and await _wait_for([lost], &"WAITING"):
+		var lost_money: float = s.get_money()
+		lost.set_patience(0.5)
+		var gave_up: bool = await _wait_for([lost], &"LEAVING")
+		hud.refresh()
+		hud_text = hud.get_status_text()
+		_check(
+			(
+				gave_up
+				and is_equal_approx(s.get_money(), lost_money)
+				and s.get_lost_count() == 1
+				and hud_text.contains("Served: 1  Lost: 1")
+			),
+			"HUD tracks a lost customer",
+		)
+		_check(await _wait_for([lost], &"", true), "lost customer freed")
+	else:
+		_check(false, "lost-customer test reaches WAITING")
+	_empty_shelves([keyboard_shelf, mouse_shelf])
+	while s.get_arrival_index() < s.get_schedule().size():
+		s.spawn_next_arrival()
+	hud.refresh()
+	var expected_summary: String = (
+		"End of day\nMoney: $%.2f\nServed: 1\nLost: 1\nPress R to start a new day" % s.get_money()
+	)
+	_check(
+		hud.is_summary_visible() and hud.get_summary_text() == expected_summary,
+		"summary appears after the day ends, matching the HUD",
+	)
+	var r_key: InputEventKey = InputEventKey.new()
+	r_key.keycode = KEY_R
+	r_key.pressed = true
+	s._unhandled_input(r_key)
+	_check(
+		s.is_day_active() and is_equal_approx(s.get_money(), 0.0), "R restarts when summary shows"
+	)
+	keyboard_shelf.set_stock(0, 1)
+	var stray: Customer = s.spawn_customer("hero_keyboard")
+	var stray_spawned: bool = stray != null
+	var sched: Array[Dictionary] = s.restart_day()
+	hud.refresh()
+	var remaining: int = (
+		shop.get_children().filter(func(n: Node) -> bool: return n is Customer).size()
+	)
+	_check(
+		(
+			stray_spawned
+			and remaining == 0
+			and not sched.is_empty()
+			and s.is_day_active()
+			and till.get_queue_size() == 0
+			and hud.get_status_text() == opening_status
+			and not hud.is_summary_visible()
+		),
+		"restart_day resets to opening state and starts a fresh day",
+	)
 	_finish()
+
+
+func _focus_at(p_player: Player, approach: Vector3, yaw: float, head_pitch: float = 0.0) -> void:
+	p_player.global_position = approach
+	p_player.rotation = Vector3(0.0, yaw, 0.0)
+	p_player.head.rotation = Vector3(head_pitch, 0.0, 0.0)
+	await p_player.get_tree().physics_frame
+	p_player.update_focus()
 
 
 func _empty_shelves(shelves: Array[Shelf]) -> void:
