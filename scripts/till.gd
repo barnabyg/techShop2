@@ -210,6 +210,7 @@ func interact() -> void:
 	_play_ding()
 	if shop != null:
 		shop.add_money(total)
+		shop.record_served_customer()
 	(customer as Customer).begin_leaving()
 	_advance_new_front()
 	super.interact()

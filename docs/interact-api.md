@@ -250,12 +250,17 @@ semantics to do it.
   schedule from `get_stocked_product_ids()` (shelves with total
   stock > 0, sorted) and arms firing in `_process()` (at most one
   arrival per frame). It returns the schedule. `stop_day()`,
-  `is_day_active()`, `set_day_paused(bool)` / `is_day_paused()`,
-  `get_current_seed()`, `get_schedule()`, `get_arrival_index()`, and
-  `get_remaining_arrival_count()` inspect/control the running day;
+  `is_day_active()`, `set_day_paused(bool)`, `get_schedule()`, and
+  `get_arrival_index()` inspect/control the running day;
   `advance_arrivals(delta)` steps the timer directly and
   `spawn_next_arrival()` fast-forwards the next arrival (both
-  needed by tests, which must not wait real seconds).
+  needed by tests, which must not wait real seconds). The former
+  `is_day_paused()`, `get_current_seed()`, and
+  `get_remaining_arrival_count()` getters are internal helpers
+  (`_is_day_paused()`, `_get_current_seed()`,
+  `_get_remaining_arrival_count()`) after issue #15 pushed `Shop`
+  past gdlint's 20-public-method cap; they remain callable in
+  GDScript via those names but are not stable public API.
   `generate_schedule(seed, stocked_product_ids)` is the pure
   wrapper over `ArrivalSchedule.generate()` and does not disturb
   the running day.
@@ -288,3 +293,50 @@ semantics to do it.
   the money to rise by exactly the catalog cost and the customer
   to leave and be freed. Stock and pay go through real interact
   APIs; the pick is the customer's own shelf call.
+
+## HUD, end-of-day summary and restart (defined by issue #15)
+
+- HUD (`scripts/hud.gd`, `CanvasLayer` under `Player` in
+  `scenes/player.tscn`) keeps the existing `Crosshair` and
+  `Prompt` labels and API, and adds a `Status` label (top-left)
+  and a hidden centred `Summary` label. `Shop._ready()` binds it
+  with `hud.bind_shop(shop)` (`set_shop()` is an alias). The HUD
+  polls the bound Shop every frame in `_process()` via
+  `refresh()` (tests may call `refresh()` directly). The status
+  reads `Shop.get_money()`, each `Shelf` child's
+  `get_total_stock()` (named via `Catalog`, never hard-coded),
+  and `Shop.get_served_count()` / `get_lost_count()`, e.g.:
+  `Money: $149.99`, `Hero Mechanical Keyboard: 6`,
+  `Hero Wireless Mouse: 9`, `Served: 1  Lost: 0`.
+  `get_status_text()` / `get_summary_text()` /
+  `is_summary_visible()` read the current labels.
+- Served count: `served_customers: int`, readable via
+  `Shop.get_served_count()`, incremented only via
+  `Shop.record_served_customer()`, called by `Till.interact()`
+  exactly once per payment (after popping the front and
+  `add_money()`, guarded when `shop` is null) - the mirror of
+  the lost counter.
+- End-of-day summary: the `Summary` label shows only when
+  `Shop.is_end_of_day_ready()` is true - a day has been started
+  (`start_day()`/`restart_day()` sets the internal started flag,
+  so a fresh shop with no day started never shows a summary),
+  every scheduled arrival has fired (`is_day_active()` false and
+  arrival index >= schedule size), the till queue is empty, and
+  no `Customer` children remain (served/lost customers have
+  walked out and been freed). `refresh()` builds the summary
+  (`End of day`, `Money: $...`, `Served: ...`, `Lost: ...`,
+  `Press R to start a new day`) from the same Shop state as the
+  status in the same call, so the two always agree.
+- Restart: `Shop.restart_day(seed = Shop.DEFAULT_SEED)` resets
+  money, served and lost counts, clears the till queue, removes
+  any remaining `Customer` children, resets every shelf to
+  `Catalog.get_initial_stock_per_bay(product_id)` per bay, and
+  then calls `start_day(seed)` (shelves first, so generation
+  sees opening stock). It returns the new schedule. In-game,
+  pressing `R` (`InputEventKey`, keycode or physical keycode,
+  non-echo press) while the summary is showing calls
+  `restart_day()` with the default seed - `Shop._unhandled_input`
+  gates on `is_end_of_day_ready()` and ignores `R` otherwise.
+  Headless tests drive a day deterministically with
+  `start_day()` + `spawn_next_arrival()` (works while paused via
+  `set_day_paused(true)`) and call `restart_day()` directly.

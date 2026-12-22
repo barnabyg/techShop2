@@ -131,3 +131,26 @@ to change it), targeting only stocked shelves and queuing behind
 each other at the till. Re-running with the same seed replays the
 same arrival order. The automated schedule/queue checks live in
 `tests/run_tests.gd` (issue #13 section).
+
+### HUD, end-of-day summary and restart (issue #15, manual/visual only)
+
+Use the same command above (a playable day):
+
+```powershell
+& $env:GODOT_BIN --path . res://scenes/shop.tscn
+```
+
+Expected: the top-left HUD status shows `Money: $0.00`, both
+shelves' opening stock totals (`Hero Mechanical Keyboard: 6`,
+`Hero Wireless Mouse: 9`), and `Served: 0  Lost: 0`. Stocking
+from a stock box raises that shelf's total by one, paying at the
+till raises the money by the catalog cost and `Served`, and a
+customer who waits out patience (20 s) raises `Lost` with no
+money change. No summary appears while arrivals remain or any
+customer is still in the shop. Once all 10 arrivals have fired
+and the last customer has been served or lost and walked out,
+a centred `End of day` summary shows the final money and
+served/lost counts, matching the HUD. Pressing `R` then resets
+money, stock, queue and counts to opening state and starts a
+fresh day (default seed 12345). The automated HUD/summary/
+restart checks live in `tests/run_tests.gd` (issue #15 section).

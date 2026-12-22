@@ -32,16 +32,24 @@ var money: float = 0.0
 ## (issue #14). Incremented only via record_lost_customer(), called
 ## by Till.customer_gave_up(); read via get_lost_count().
 var lost_customers: int = 0
+## Customers paid at the till (issue #15). Incremented only via
+## record_served_customer(), called by Till.interact(); read via
+## get_served_count(). Mirrors the lost-counter pattern.
+var served_customers: int = 0
 
 var _arrivals: Array[Dictionary] = []
 var _arrival_index: int = 0
 var _arrival_timer: float = 0.0
 var _day_active: bool = false
 var _day_paused: bool = false
+var _day_started: bool = false
 var _current_seed: int = DEFAULT_SEED
 
 
 func _ready() -> void:
+	var player: Player = get_node_or_null("Player") as Player
+	if player != null and player.hud != null:
+		player.hud.bind_shop(self)
 	if OS.get_cmdline_user_args().has("--spawn-customer"):
 		call_deferred("_spawn_manual_customer")
 		return
@@ -52,6 +60,22 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	advance_arrivals(delta)
+
+
+## Pressing R while the end-of-day summary is showing starts a new
+## day (issue #15). The summary is shown by the HUD when
+## is_end_of_day_ready() is true, so this uses the same condition;
+## R is ignored at every other time.
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var key_event: InputEventKey = event as InputEventKey
+		if (
+			key_event.pressed
+			and not key_event.echo
+			and (key_event.keycode == KEY_R or key_event.physical_keycode == KEY_R)
+			and is_end_of_day_ready()
+		):
+			restart_day()
 
 
 func get_money() -> float:
@@ -84,9 +108,41 @@ func start_day(seed_value: int = DEFAULT_SEED) -> Array[Dictionary]:
 	_arrivals = generate_schedule(seed_value, get_stocked_product_ids())
 	_arrival_index = 0
 	_day_paused = false
+	_day_started = true
 	_day_active = not _arrivals.is_empty()
 	_arrival_timer = float(_arrivals[0].get("delay", 0.0)) if _day_active else 0.0
 	return _arrivals.duplicate(true)
+
+
+## Resets the shop to its opening state and starts a fresh day
+## (issue #15): money, served and lost counts reset, the till queue
+## is cleared, remaining Customer children are removed, and every
+## shelf returns to Catalog.get_initial_stock_per_bay() per bay
+## before start_day() generates the schedule, so generation sees
+## the opening stock. Returns the new day's schedule.
+func restart_day(seed_value: int = DEFAULT_SEED) -> Array[Dictionary]:
+	money = 0.0
+	served_customers = 0
+	lost_customers = 0
+	var till: Till = _get_till()
+	if till != null:
+		till.clear_waiting()
+	for child: Node in get_children().duplicate():
+		if child is Customer:
+			remove_child(child)
+			child.free()
+	var catalog: Catalog = Catalog.load_default()
+	for child: Node in get_children():
+		if child is Shelf:
+			var shelf: Shelf = child as Shelf
+			if not shelf.product_id.is_empty() and catalog.is_valid(shelf.product_id):
+				var opening: int = catalog.get_initial_stock_per_bay(shelf.product_id)
+				for bay_index: int in shelf.get_bay_count():
+					shelf.set_stock(bay_index, opening)
+			else:
+				for bay_index: int in shelf.get_bay_count():
+					shelf.set_stock(bay_index, 0)
+	return start_day(seed_value)
 
 
 ## Stops firing arrivals. The generated schedule stays readable via
@@ -99,7 +155,7 @@ func is_day_active() -> bool:
 	return _day_active
 
 
-func is_day_paused() -> bool:
+func _is_day_paused() -> bool:
 	return _day_paused
 
 
@@ -109,7 +165,7 @@ func set_day_paused(paused: bool) -> void:
 	_day_paused = paused
 
 
-func get_current_seed() -> int:
+func _get_current_seed() -> int:
 	return _current_seed
 
 
@@ -121,7 +177,7 @@ func get_arrival_index() -> int:
 	return _arrival_index
 
 
-func get_remaining_arrival_count() -> int:
+func _get_remaining_arrival_count() -> int:
 	return maxi(_arrivals.size() - _arrival_index, 0)
 
 
@@ -180,6 +236,53 @@ func get_lost_count() -> int:
 ## call for the same customer cannot double-count.
 func record_lost_customer() -> void:
 	lost_customers += 1
+
+
+## Number of customers paid at the till (issue #15). The HUD reads
+## this; it is not updated by pick failure, giving up, or leaving
+## for any other reason.
+func get_served_count() -> int:
+	return served_customers
+
+
+## Records one served customer. Called by Till.interact() only
+## after a front customer has been paid, exactly once per payment.
+func record_served_customer() -> void:
+	served_customers += 1
+
+
+## True once a day has been started (start_day()/restart_day()) and
+## every scheduled arrival has fired, whether or not the day is
+## still active. False for a fresh shop that has never started a
+## day, and while arrivals remain.
+func _is_day_complete() -> bool:
+	return _day_started and not _day_active and _arrival_index >= _arrivals.size()
+
+
+## True when the end-of-day summary should show (issue #15): the
+## day is complete, the till queue is empty, and no Customer
+## children remain (all served/lost customers have walked out and
+## been freed). The HUD polls this to show/hide the summary and
+## _unhandled_input uses it to gate the R restart.
+func is_end_of_day_ready() -> bool:
+	if not _is_day_complete():
+		return false
+	var till: Till = _get_till()
+	if till != null and till.get_queue_size() != 0:
+		return false
+	return _get_customer_count() == 0
+
+
+func _get_till() -> Till:
+	return get_node_or_null("Till") as Till
+
+
+func _get_customer_count() -> int:
+	var count: int = 0
+	for child: Node in get_children():
+		if child is Customer:
+			count += 1
+	return count
 
 
 ## Instantiates a customer for `product_id`, aiming it at the shelf
